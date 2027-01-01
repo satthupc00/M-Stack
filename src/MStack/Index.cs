@@ -37,7 +37,7 @@ public static class Index
     sealed class Delta { public readonly ConcurrentDictionary<string, bool> Added = new(StringComparer.OrdinalIgnoreCase); public readonly ConcurrentDictionary<string, byte> Gone = new(StringComparer.OrdinalIgnoreCase); }
     sealed class Vol { public string Root = ""; public volatile Snap? Snap; public volatile Delta D = new(); public volatile Delta? Next; public FileSystemWatcher? W; public int Scanning; public volatile bool Dirty; public DateTime Saved; }
 
-    static readonly List<Vol> Vols = new();
+    static volatile Vol[] Vols = Array.Empty<Vol>();
     static readonly string[] Skip = { "$Recycle.Bin", "System Volume Information", "WinSxS", "$WinREAgent" };
     static string Dir => Path.Combine(Log.Dir, "index");
     public static string State { get; private set; } = "off";   // off | scan | ready
@@ -49,7 +49,7 @@ public static class Index
         if (_started) return; _started = true;
         Task.Factory.StartNew(() =>
         {
-            foreach (var d in DriveInfo.GetDrives()) if (d.DriveType == DriveType.Fixed && d.IsReady) Vols.Add(new Vol { Root = d.Name });
+            Vols = DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady).Select(d => new Vol { Root = d.Name }).ToArray();
             foreach (var v in Vols) { Load(v); Watch(v); }
             State = Vols.All(v => v.Snap != null) ? "ready" : "scan"; Tell();
             // quét lại ở chế độ nền để bắt những thay đổi lúc app không chạy
@@ -167,37 +167,94 @@ public static class Index
         return false;
     }
 
-    /// Kết quả: [đường dẫn, là thư mục]. Gõ nhiều từ = phải có đủ các từ.
+    /// Tìm vị trí của 1 thư mục trong danh mục. -1 = gốc ổ đĩa, -2 = danh mục chưa có thư mục này.
+    static int Find(Snap s, string dir)
+    {
+        int cur = -1;
+        foreach (var part in dir[s.Root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int want = (cur + 1) * 2 + 1, i = cur + 1;   // mục con luôn nằm sau thư mục cha
+            for (; ; i++)
+            {
+                int k = Array.IndexOf(s.Parent, want, i, s.Count - i); if (k < 0) return -2;
+                i = k; if (s.Name(i).Equals(part, StringComparison.OrdinalIgnoreCase)) break;
+            }
+            cur = i;
+        }
+        return cur;
+    }
+    static bool Within(Snap s, int i, int top) { while (i > top) i = s.Up(i); return i == top; }
+
+    /// Chỉ tìm trong 1 thư mục và các thư mục con. Dùng danh mục nếu có; thư mục chưa có trong danh mục (ổ mạng, USB, vừa chép tới…) thì đọc thẳng trên ổ.
+    public static (object[][] hits, int total, double ms) SearchIn(string q, string dir, int limit, CancellationToken stop)
+    {
+        var sw = Stopwatch.StartNew();
+        var toks = q.Split(' ', StringSplitOptions.RemoveEmptyEntries).OrderByDescending(t => t.Length).ToArray();
+        if (toks.Length == 0) return (Array.Empty<object[]>(), 0, 0);
+        string pre = dir.EndsWith('\\') ? dir : dir + "\\";
+        var found = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        void Walk(bool deep)
+        {
+            var opt = new EnumerationOptions { RecurseSubdirectories = deep, AttributesToSkip = deep ? FileAttributes.ReparsePoint : 0, IgnoreInaccessible = true, BufferSize = 65536 };
+            try
+            {
+                foreach (var (p, d) in new FileSystemEnumerable<(string, bool)>(dir, (ref FileSystemEntry e) => (e.ToFullPath(), e.IsDirectory), opt) { ShouldIncludePredicate = (ref FileSystemEntry e) => { stop.ThrowIfCancellationRequested(); return All(e.FileName, toks); } }) found[p] = d;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { Log.Write("SearchIn: " + ex.Message); }
+        }
+        var v = Vols.FirstOrDefault(x => pre.StartsWith(x.Root, StringComparison.OrdinalIgnoreCase)); var s = v?.Snap; var dl = v?.D;
+        int top = s == null || s.Count == 0 || IsGone(dl!, dir) || dl!.Added.ContainsKey(dir) ? -2 : Find(s, dir);
+        if (top == -2) Walk(true);
+        else
+        {
+            foreach (var e in Hits(s!, toks)) if (e != top && Within(s!, e, top)) { var p = s!.Full(e); if (!IsGone(dl!, p)) found[p] = s.IsDir(e); }
+            foreach (var (p, d) in dl!.Added) if (p.StartsWith(pre, StringComparison.OrdinalIgnoreCase) && All(Path.GetFileName(p.AsSpan()), toks)) found[p] = d;
+            Walk(false);   // ngay trong thư mục đang mở thì luôn đúng với thực tế
+        }
+        var o = found.Select(f => (f.Key, f.Value, score: Score(Path.GetFileName(f.Key.AsSpan()), f.Value, toks), near: f.Key.AsSpan(pre.Length).Contains('\\') ? 1 : 0))
+            .OrderBy(x => x.near).ThenBy(x => x.score).ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase).Take(limit).Select(x => new object[] { x.Key, x.Value ? 1 : 0 }).ToArray();
+        return (o, found.Count, sw.Elapsed.TotalMilliseconds);
+    }
+
+    static int Score(ReadOnlySpan<char> n, bool dir, string[] toks)
+    {
+        int s = n.Length + (dir ? 0 : 20);
+        if (n.StartsWith(toks[^1], StringComparison.OrdinalIgnoreCase) || n.StartsWith(toks[0], StringComparison.OrdinalIgnoreCase)) s -= 200;
+        return s;
+    }
+
+    /// Mọi mục trong danh mục có tên chứa đủ các từ.
+    static List<int> Hits(Snap s, string[] toks)
+    {
+        int parts = Math.Max(1, Math.Min(Environment.ProcessorCount, s.Count / 20000 + 1)); var res = new List<int>[parts];
+        Parallel.For(0, parts, k =>
+        {
+            var l = res[k] = new(); int a = (int)((long)s.Count * k / parts), b = (int)((long)s.Count * (k + 1) / parts); int pos = s.Off[a], end = s.Off[b];
+            while (pos < end)
+            {
+                int i = ((ReadOnlySpan<char>)s.Pool.AsSpan(pos, end - pos)).IndexOf(toks[0], StringComparison.OrdinalIgnoreCase); if (i < 0) break;
+                int e = Array.BinarySearch(s.Off, a, b - a, pos + i); if (e < 0) e = ~e - 1;
+                if (toks.Length == 1 || All(s.Name(e), toks)) l.Add(e);
+                pos = s.Off[e + 1];
+            }
+        });
+        return res.SelectMany(x => x).ToList();
+    }
+
+    /// Tìm trên mọi ổ. Kết quả: [đường dẫn, là thư mục]. Gõ nhiều từ = phải có đủ các từ.
     public static (object[][] hits, int total, double ms) Search(string q, string under, int limit)
     {
         var sw = Stopwatch.StartNew();
         var toks = q.Split(' ', StringSplitOptions.RemoveEmptyEntries).OrderByDescending(t => t.Length).ToArray();
         if (toks.Length == 0) return (Array.Empty<object[]>(), 0, 0);
         var bag = new List<(string path, bool dir, int score)>(); int total = 0;
-        int Score(ReadOnlySpan<char> n, bool dir, string? path)
-        {
-            int s = n.Length + (dir ? 0 : 20);
-            if (n.StartsWith(toks[^1], StringComparison.OrdinalIgnoreCase) || n.StartsWith(toks[0], StringComparison.OrdinalIgnoreCase)) s -= 200;
-            return s;
-        }
         foreach (var v in Vols)
         {
             var s = v.Snap; var d = v.D; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (p, dir) in d.Added) { var n = Path.GetFileName(p.AsSpan()); if (All(n, toks)) { seen.Add(p); bag.Add((p, dir, Score(n, dir, p))); total++; } }
+            foreach (var (p, dir) in d.Added) { var n = Path.GetFileName(p.AsSpan()); if (All(n, toks)) { seen.Add(p); bag.Add((p, dir, Score(n, dir, toks))); total++; } }
             if (s == null || s.Count == 0) continue;
-            int parts = Math.Max(1, Math.Min(Environment.ProcessorCount, s.Count / 20000 + 1)); var res = new List<(int, int)>[parts];
-            Parallel.For(0, parts, k =>
-            {
-                var l = res[k] = new(); int a = (int)((long)s.Count * k / parts), b = (int)((long)s.Count * (k + 1) / parts); int pos = s.Off[a], end = s.Off[b];
-                while (pos < end)
-                {
-                    int i = ((ReadOnlySpan<char>)s.Pool.AsSpan(pos, end - pos)).IndexOf(toks[0], StringComparison.OrdinalIgnoreCase); if (i < 0) break;
-                    int e = Array.BinarySearch(s.Off, a, b - a, pos + i); if (e < 0) e = ~e - 1;
-                    var n = s.Name(e); if (toks.Length == 1 || All(n, toks)) l.Add((e, Score(n, s.IsDir(e), null)));
-                    pos = s.Off[e + 1];
-                }
-            });
-            var hit = res.SelectMany(x => x).ToList(); total += hit.Count;
+            var hit = Hits(s, toks).Select(e => (e, Score(s.Name(e), s.IsDir(e), toks))).ToList(); total += hit.Count;
             foreach (var (e, sc) in hit.OrderBy(x => x.Item2).Take(limit)) { var p = s.Full(e); if (!seen.Contains(p) && !IsGone(d, p)) bag.Add((p, s.IsDir(e), sc)); else total--; }
         }
         var outp = bag.Select(b => (b, near: under.Length > 0 && b.path.StartsWith(under, StringComparison.OrdinalIgnoreCase) ? 0 : 1)).OrderBy(x => x.near).ThenBy(x => x.b.score).ThenBy(x => x.b.path, StringComparer.OrdinalIgnoreCase)

@@ -4,7 +4,7 @@ const key=(k,o={})=>(document.activeElement||document.body).dispatchEvent(new Ke
 const errs=[];addEventListener('error',e=>e.message&&errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason?.stack||e.reason)));
 const D='E:\\Software\\0_Own_Software\\M Stack\\test-out\\data-set';
 try{
- tabs=[act];pickTab(act);go('');await S(700);ok('This PC hiện ổ đĩa',L.length>0&&L.every(f=>f.drv),L.length);ok('logo',$('#logo').naturalWidth>0);ok('created by',document.body.textContent.includes('Created by Mondiro'));await shot('s1-pc');
+ tabs=[act];pickTab(act);go('');await S(700);ok('This PC hiện ổ đĩa',L.length>0&&L.every(f=>f.drv),L.length);ok('logo',$('#logo').naturalWidth>0);ok('không hiện chữ M Stack',!$('.top').innerText.includes('Stack'));ok('created by',document.body.textContent.includes('Created by Mondiro'));await shot('s1-pc');
  let t=performance.now();go(D+'\\many');await until(()=>L.length>=5000);ok('mở thư mục 5000 file',L.length>=5000,Math.round(performance.now()-t)+' ms, dựng '+els.size+' ô');
  M.scrollTop=40000;await S(200);ok('cuộn tới giữa vẫn có ô',els.size>5&&[...els.values()].some(e=>{const r=e.getBoundingClientRect(),m=M.getBoundingClientRect();return r.top>m.top&&r.bottom<m.bottom}),els.size);
  go(D+'\\src');await until(()=>L.some(f=>f.n=='a.png'));ok('Tree theo thư mục',$('#tree .on')?.dataset.p.toLowerCase()==(D+'\\src').toLowerCase(),$('#tree .on')?.dataset.p);
@@ -50,7 +50,7 @@ try{
  for(const[w,h]of[[1920,1040],[1024,700],[820,600],[640,420]]){await call('testSize',{w,h});await S(350);const bad=[...document.querySelectorAll('.top button,.nav button,.foot button,.search,.addr,.credit,.sz')].filter(e=>e.offsetParent).filter(e=>{const r=e.getBoundingClientRect();if(!r.width)return true;if(r.left<0||r.right>innerWidth+.5||r.bottom>innerHeight+.5)return true;if(e.closest('.addr')&&!e.classList.contains('addr'))return false;const c=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(c&&(e.contains(c)||c.contains(e)))});ok(`nút đủ chỗ ${w}x${h}`,!bad.length&&document.documentElement.scrollWidth<=innerWidth,bad.map(e=>e.id||e.className).join(','));await shot('w'+w)}
  await call('testSize',{w:1440,h:860});
  // tìm kiếm
- for(const q of['png','gem','a.png']){$('#q').value=q;$('#q').dispatchEvent(new Event('input'));await S(700);ok('tìm "'+q+'"',L.length>0,stats)}await shot('s11-search');key('Escape');
+ ui.scope='all';for(const q of['png','gem','a.png']){$('#q').value=q;$('#q').dispatchEvent(new Event('input'));await S(700);ok('tìm "'+q+'"',L.length>0,stats)}await shot('s11-search');key('Escape');
  ok('không tràn ngang',document.documentElement.scrollWidth<=innerWidth,document.documentElement.scrollWidth+'/'+innerWidth);
 }catch(x){ok('EXCEPTION '+(x.stack||x),false)}
 ok('không lỗi JS',!errs.length,errs.join(' | '));await call('testDone',{text:R.join('\n')});})();

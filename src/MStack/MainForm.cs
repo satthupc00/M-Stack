@@ -190,7 +190,7 @@ public sealed class MainForm : Form
             case "ready":
                 _ready = true;
                 BeginInvoke(() => { if (_begun) SendInit(); });
-                return new { dev = Guard.Dev, devState = Guard.State, ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, icon = App.AppIcon != null, test = App.TestScript != null, jobs = Jobs.View() };
+                return new { dev = Guard.Dev, devState = Guard.State, ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, test = App.TestScript != null, jobs = Jobs.View() };
             case "shown":
 #if DEBUG
                 if (App.TestScript != null && !_tested) { _tested = true; await _web.CoreWebView2.ExecuteScriptAsync(File.ReadAllText(App.TestScript)); }
@@ -200,7 +200,13 @@ public sealed class MainForm : Form
             case "list": { var p = S("path"); var h = B("hidden"); return await Task.Run(() => Files.List(p, h)); }
             case "dirs": { var p = S("path"); var h = B("hidden"); return await Task.Run(() => Files.Dirs(p, h)); }
             case "stat": { var p = A("paths"); return await Task.Run(() => Files.Stat(p)); }
-            case "search": { var q = S("q"); var u = S("under"); var (hits, total, ms) = await Task.Run(() => Index.Search(q, u, 2000)); return new { hits, total, ms, state = Index.State, count = Index.Count }; }
+            case "search":
+                {
+                    var q = S("q"); var u = S("under"); bool only = B("only") && u.Length > 0;
+                    _find?.Cancel(); var c = _find = new CancellationTokenSource();   // gõ tiếp thì bỏ lượt tìm cũ
+                    try { var (hits, total, ms) = await Task.Run(() => only ? Index.SearchIn(q, u, 2000, c.Token) : Index.Search(q, u, 2000)); return new { hits, total, ms, state = only ? "ready" : Index.State, count = Index.Count }; }
+                    catch (OperationCanceledException) { return null; }
+                }
             case "text": { var p = S("path"); return await Task.Run(() => Files.Text(p)); }
             case "pdf": return await Thumbs.PdfPages(S("path"));
             case "open": return Files.Open(S("path"));
@@ -269,6 +275,7 @@ public sealed class MainForm : Form
 #if DEBUG
     bool _tested;
 #endif
+    CancellationTokenSource? _find;
     static object SetView() { var s = App.Settings; return new { theme = s.Theme, winE = s.WinE, openFolders = s.OpenFolders, startup = s.Startup, background = s.Background }; }
     static System.Windows.Forms.Timer? _save;
     static void SaveSoon() { if (_save == null) { _save = new() { Interval = 800 }; _save.Tick += (_, _) => { _save!.Stop(); App.Settings.Save(); }; } _save.Stop(); _save.Start(); }

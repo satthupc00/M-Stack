@@ -30,6 +30,10 @@ jobs:
           "new=$(if ($LASTEXITCODE -eq 0) { 'no' } else { 'yes' })" >> $env:GITHUB_OUTPUT
           exit 0
 
+      - name: Search test
+        shell: pwsh
+        run: ./design/test/search-test.ps1
+
       - name: Publish
         run: dotnet publish src/MStack/MStack.csproj -c Release -r win-x64 --self-contained true -o publish
 
