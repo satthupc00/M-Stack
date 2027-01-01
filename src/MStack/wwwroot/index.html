@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8">
+<title>M Stack</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.mstack data:; media-src https://*.mstack">
+<link rel="stylesheet" href="app.css">
+</head><body>
+<div id="edge"></div>
+<header class="top">
+  <div class="brand"><img class="logo" id="logo" src="logo.png" alt=""><div class="bn"><span><b>M</b> Stack</span><span id="lat" class="latest" hidden>latest</span></div></div>
+  <div class="strip" id="strip"><div class="tabs" id="tabs"></div><button class="ib" id="newtab" title="Tab mới (Ctrl+T)" aria-label="Tab mới"></button></div>
+  <div class="tools"><button class="ib" id="theme" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện sáng / tối"></button><button class="ib" id="set" title="Cài đặt" aria-label="Cài đặt"></button><button class="ib upd" id="upd" title="Kiểm tra cập nhật" aria-label="Kiểm tra cập nhật"></button></div>
+  <div class="win"><button id="wmin" tabindex="-1" title="Thu nhỏ" aria-label="Thu nhỏ"><svg class="i" viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button><button id="wmax" tabindex="-1" title="Phóng to" aria-label="Phóng to"><svg class="i" viewBox="0 0 10 10"><path d="M.5.5h9v9h-9z"/></svg></button><button id="wclose" tabindex="-1" title="Đóng" aria-label="Đóng"><svg class="i" viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button></div>
+</header>
+<div class="marks" id="marks"></div>
+<div class="nav">
+  <button class="ib" id="tt" title="Ẩn / hiện Tree (Ctrl+B)" aria-label="Ẩn / hiện Tree"></button><button class="ib" id="bk" title="Lùi (Alt+←)" aria-label="Lùi"></button><button class="ib" id="fwd" title="Tới (Alt+→)" aria-label="Tới"></button><button class="ib" id="up" title="Lên thư mục cha (Backspace)" aria-label="Lên thư mục cha"></button>
+  <div class="addr" id="addr" title="Bấm chỗ trống để gõ đường dẫn (Ctrl+L)"></div><button class="ib" id="star" title="Ghim bookmark (Ctrl+D)" aria-label="Ghim bookmark"></button>
+  <label class="search"><span id="si"></span><input id="q" placeholder="Tìm trên mọi ổ" autocomplete="off" spellcheck="false" title="Tìm nhanh (Ctrl+F)"></label>
+  <button class="ib" id="qt" title="Ẩn / hiện Quick view (Ctrl+Q)" aria-label="Ẩn / hiện Quick view"></button>
+</div>
+<div class="body"><nav class="tree" id="tree"></nav><div class="split" id="sl" data-v="--tw"></div><div class="mid"><div class="cols" id="cols" hidden></div><main class="main" id="main" tabindex="0"><div class="grid" id="grid"></div></main></div><div class="split" id="sr" data-v="--qw"></div><aside class="quick" id="quick"></aside></div>
+<footer class="foot"><span id="cnt" class="el"></span><button class="job" id="job" title="Hàng chờ copy" hidden></button><span class="sp"></span>
+  <button class="srt" id="srt" title="Sắp xếp theo"></button>
+  <div class="sz"><span id="s1"></span><input type="range" id="size" min="0" max="100" value="60" aria-label="Cỡ thumbnail" title="Cỡ thumbnail (Ctrl + lăn chuột)"><span id="s2"></span><output id="so"></output></div><span class="credit">Created by Mondiro</span></footer>
+<script src="app.js"></script>
+</body></html>

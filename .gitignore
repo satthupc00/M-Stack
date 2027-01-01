@@ -1,0 +1,8 @@
+.tools/
+bin/
+obj/
+publish/
+releases/
+test-out/
+.vs/
+*.user
