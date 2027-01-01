@@ -144,7 +144,7 @@ public static class Jobs
         }
         catch (UnauthorizedAccessException) { Elevated(j); }
         catch (Exception ex) { j.Errors.Enqueue(ex.Message); j.State = "error"; Log.Write("Job: " + ex); }
-        finally { Slots.Release(); try { Undo.FromJob(j); } catch (Exception ex) { Log.Write("Undo: " + ex.Message); } Raise(); App.Ui.Post(_ => App.Broadcast(new { type = "jobDone", job = j.Id, move = j.Move, kind = j.Kind, tag = j.Tag, askPw = j.AskPassword, wrongPw = j.Password != null, title = j.Title, state = j.State, dest = j.Dest, created = j.Created, undo = j.IsUndo, ren = j.IsUndo ? j.Fresh.Where(x => !File.Exists(x.src) && !Directory.Exists(x.src)).Select(x => new[] { x.src, x.dst }).ToArray() : null, errors = j.Errors.Count }), null); }
+        finally { Slots.Release(); try { Undo.FromJob(j); } catch (Exception ex) { Log.Write("Undo: " + ex.Message); } Raise(); App.Ui.Post(_ => App.Broadcast(new { type = "jobDone", job = j.Id, move = j.Move, kind = j.Kind, tag = j.Tag, askPw = j.AskPassword, wrongPw = j.Password != null, title = j.Title, state = j.State, dest = j.Dest, from = j.Move ? j.Items.Select(x => Path.GetDirectoryName(x.TrimEnd('\\')) ?? "").Distinct().ToArray() : null, created = j.Created, undo = j.IsUndo, ren = j.IsUndo ? j.Fresh.Where(x => !File.Exists(x.src) && !Directory.Exists(x.src)).Select(x => new[] { x.src, x.dst }).ToArray() : null, errors = j.Errors.Count }), null); }
     }
 
     /// Nơi cần quyền Admin (vd Program Files): nhờ Windows làm, Windows sẽ tự hỏi quyền.

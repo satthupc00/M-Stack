@@ -1,18 +1,9 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "date": "2027-01-01",
-  "new": [
-    "Mở thư mục từ app khác (M View, M Uninstall, Chrome…) thì vào M Stack và chọn sẵn đúng file, không còn bật Explorer cũ.",
-    "Đổi tên thư mục ngay trong Tree: bấm F2 hoặc chuột phải chọn \"Rename\".",
-    "Bấm lại một lần nữa vào tên đang chọn để đổi tên, dùng được ở khung giữa và Tree."
-  ],
-  "improved": [
-    "Ô đổi tên tự xuống dòng khi tên dài, không bị cắt chữ.",
-    "Quick view nhớ đang bật hay tắt và độ rộng của lần trước, kể cả khi tắt máy.",
-    "Viền mảnh ở mép trên để phân biệt với cửa sổ cùng màu phía sau."
-  ],
+  "new": [],
+  "improved": [],
   "fixed": [
-    "Nén nhiều lần gần như cùng lúc, trùng tên thì có lần bị hỏng.",
-    "Đặt được những tên Windows không cho dùng (con, nul, com1…), đặt xong rất khó xóa."
+    "Tạo, đổi tên hoặc move thư mục ở khung giữa thì Tree hiện theo ngay, không cần bấm F5."
   ]
 }
