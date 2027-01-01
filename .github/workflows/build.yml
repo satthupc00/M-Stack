@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO_URL: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-Xml -Path src/MStack/MStack.csproj -XPath '//Version').Node.InnerText
+          "version=$v" >> $env:GITHUB_OUTPUT
+          gh release view "v$v" --repo $env:GITHUB_REPOSITORY *> $null
+          "new=$(if ($LASTEXITCODE -eq 0) { 'no' } else { 'yes' })" >> $env:GITHUB_OUTPUT
+          exit 0
+
+      - name: Publish
+        run: dotnet publish src/MStack/MStack.csproj -c Release -r win-x64 --self-contained true -o publish
+
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $w = Get-Content release-notes.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          if ($w.version -ne '${{ steps.ver.outputs.version }}') { throw "release-notes.json đang ghi bản $($w.version)" }
+          $out = @()
+          foreach ($g in @(@('Mới', $w.new), @('Cải thiện', $w.improved), @('Sửa lỗi', $w.fixed))) {
+            if ($g[1] -and $g[1].Count) { $out += "### $($g[0])"; $g[1] | ForEach-Object { $out += "- $_" }; $out += '' }
+          }
+          $out += 'Tải file **MStack-win-Setup.exe** bên dưới để cài. Created by Mondiro.'
+          [IO.File]::WriteAllLines("$PWD\release-notes.md", $out, (New-Object Text.UTF8Encoding $false))
+
+      - name: Pack
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version 0.0.1298
+          vpk download github --repoUrl $env:REPO_URL --token $env:GH_TOKEN
+          if ($LASTEXITCODE -ne 0) { Write-Host 'No previous release (ok)' }
+          vpk pack --packId MStack --packVersion ${{ steps.ver.outputs.version }} --packDir publish --mainExe MStack.exe `
+            --packTitle "M Stack" --packAuthors Mondiro --icon build/icon.ico --framework webview2 --releaseNotes release-notes.md
+          if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
+          Get-ChildItem Releases
+
+      - name: Install and uninstall test
+        shell: pwsh
+        run: ./design/test/install-test.ps1 -Setup (Resolve-Path Releases/MStack-win-Setup.exe)
+
+      - name: Release
+        if: steps.ver.outputs.new == 'yes' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]'))
+        shell: pwsh
+        run: |
+          vpk upload github --repoUrl $env:REPO_URL --token $env:GH_TOKEN --publish `
+            --releaseName "M Stack v${{ steps.ver.outputs.version }}" --tag "v${{ steps.ver.outputs.version }}" --targetCommitish ${{ github.sha }}
+          if ($LASTEXITCODE -ne 0) { throw 'vpk upload failed' }

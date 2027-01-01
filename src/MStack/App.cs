@@ -209,7 +209,7 @@ public sealed class Settings
     public bool Max { get; set; }
     public string Theme { get; set; } = "dark";
     public bool WinE { get; set; } = Updater.Installed;
-    public bool OpenFolders { get; set; }
+    public bool OpenFolders { get; set; } = Updater.Installed;
     public bool Startup { get; set; } = Updater.Installed;
     public bool Background { get; set; } = true;
     /// Phần giao diện tự quản lý (bookmark, menu, cỡ thumbnail, tab lần trước…)
@@ -270,21 +270,27 @@ public static class Integration
         }
         catch (Exception ex) { Log.Write("Startup: " + ex.Message); }
     }
+    static string ExeOf(string cmd) => cmd.StartsWith('"') ? cmd.Split('"')[1] : cmd.Split(' ')[0];
     static void Command(string root, string sub, bool on, string cmd)
     {
         try
         {
             if (on)
             {
-                // không giành quyền với app khác đã gắn sẵn (vd M-Explorer)
-                using (var o = Registry.CurrentUser.OpenSubKey(root + sub)) if (o != null && o.GetValue(Mark) == null) { Log.Write("Đã có app khác gắn: " + root); return; }
                 using var k = Registry.CurrentUser.CreateSubKey(root + sub);
+                // app khác (vd M-Explorer) đang giữ: nhớ lại lệnh cũ để trả về khi tắt
+                if (k.GetValue(Mark) == null && k.GetValue("") is string old && old.Length > 0) k.SetValue(Mark + "Prev", old);
                 k.SetValue("", cmd); k.SetValue("DelegateExecute", ""); k.SetValue(Mark, 1);
             }
             else
             {
-                bool ours; using (var k = Registry.CurrentUser.OpenSubKey(root + sub)) ours = k?.GetValue(Mark) != null;
-                if (ours) Registry.CurrentUser.DeleteSubKeyTree(root, false);
+                using (var k = Registry.CurrentUser.OpenSubKey(root + sub, true))
+                {
+                    if (k?.GetValue(Mark) == null) return;
+                    // chỉ trả lại nếu app cũ vẫn còn trên máy, nếu không thư mục sẽ không mở được
+                    if (k.GetValue(Mark + "Prev") is string old && File.Exists(ExeOf(old))) { k.SetValue("", old); k.DeleteValue(Mark + "Prev", false); k.DeleteValue(Mark, false); return; }
+                }
+                Registry.CurrentUser.DeleteSubKeyTree(root, false);
             }
         }
         catch (Exception ex) { Log.Write("Integration: " + ex.Message); }

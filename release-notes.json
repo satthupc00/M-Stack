@@ -1,0 +1,17 @@
+{
+  "version": "1.0.0",
+  "date": "2027-01-01",
+  "new": [
+    "Bản đầu tiên của M Stack, dùng thay cho Explorer của Windows.",
+    "Tab như Chrome: kéo ra thành cửa sổ riêng, kéo lại để gộp.",
+    "Copy / move có hàng chờ, tạm dừng, hủy và hỏi khi trùng tên.",
+    "Tìm file theo tên trên mọi ổ, kết quả hiện ngay khi gõ.",
+    "Xem nhanh ảnh, PSD, PDF và file chữ.",
+    "Cây thư mục luôn theo đúng thư mục đang mở.",
+    "Bookmark, đổi cỡ thumbnail bằng thanh trượt, tùy biến menu chuột phải.",
+    "Giao diện tối, sáng hoặc theo Windows.",
+    "Win+E và thư mục mở từ app khác sẽ vào M Stack, tắt được trong Cài đặt."
+  ],
+  "improved": [],
+  "fixed": []
+}
