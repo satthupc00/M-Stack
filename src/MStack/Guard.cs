@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace MStack;
 
-/// Chặn tắt máy khi đang copy dở, hoặc khi còn code chưa đẩy lên GitHub trong thư mục người dùng chọn.
+/// Chặn tắt máy khi đang copy dở. Riêng bản DEV (mở bằng M Stack DEV.bat) còn canh thư mục code của chính nó: còn thay đổi chưa đẩy lên GitHub thì cũng chặn.
 /// Windows sẽ dừng ở màn hình "app đang chặn tắt máy", người dùng vẫn bấm "Shut down anyway" được.
 public sealed class Guard : Form
 {
@@ -13,13 +13,35 @@ public sealed class Guard : Form
 
     static Guard? _me;
     public static string LastReason = "";
+#if DEBUG
+    public const bool Dev = true;
+#else
+    public const bool Dev = false;
+#endif
+    /// Thư mục code chứa bản DEV đang chạy; rỗng ở bản cài chính thức.
+    static readonly string Code = Dev ? FindCode() : "";
+    static string FindCode()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent) if (Path.Exists(Path.Combine(d.FullName, ".git"))) return d.FullName;
+        return "";
+    }
+    /// "" = đã lên GitHub hết, "push" = còn thay đổi chưa đẩy, "pull" = GitHub có bản mới hơn trên máy này.
+    public static string State { get; private set; } = "";
+    public static string Title => !Dev ? "M Stack" : State switch { "push" => "M Stack DEV – Còn thay đổi chưa đưa lên GitHub", "pull" => "M Stack DEV – GitHub có bản mới hơn", _ => "M Stack DEV" };
 
     public static void Start()
     {
         if (_me != null) return;
         SetProcessShutdownParameters(0x3FF, 0);   // được hỏi trước các app khác
         _me = new Guard(); _me.Show();
-        _ = Task.Run(async () => { await Task.Delay(20_000); while (true) { Fetch(App.Settings.GuardDir); await Task.Delay(TimeSpan.FromMinutes(10)); } });
+        if (Code.Length > 0) _ = Task.Run(async () =>
+        {
+            for (int i = 0; ; i++)
+            {
+                try { if (i % 20 == 0) Git("fetch", "--quiet", "--no-tags"); Look(); } catch (Exception ex) { Log.Write("Guard: " + ex.Message); }   // hỏi thẳng GitHub mỗi 10 phút
+                await Task.Delay(30_000);
+            }
+        });
     }
 
     Guard()
@@ -48,36 +70,35 @@ public sealed class Guard : Form
     static string Reason()
     {
         if (Jobs.Busy) return "Đang copy / move file, chờ xong rồi hãy tắt máy.";
-        var left = Unpushed(App.Settings.GuardDir);
-        return left.Length == 0 ? "" : "Còn code chưa đẩy lên GitHub: " + string.Join(", ", left);
+        if (Code.Length == 0) return "";
+        try { Task.Run(Look).Wait(3500); } catch (Exception ex) { Log.Write("Guard: " + ex.Message); }   // Windows chỉ chờ khoảng 5 giây; chậm quá thì dùng kết quả lần xem gần nhất
+        return State == "push" ? "Còn thay đổi chưa đưa lên GitHub. Quay lại và nhắn \"up lên nhé\" trước khi tắt máy." : "";
     }
 
-    static bool Repo(string d) => Directory.Exists(Path.Combine(d, ".git")) || File.Exists(Path.Combine(d, ".git"));
-    static string[] Repos(string dir) => dir.Length == 0 || !Directory.Exists(dir) ? Array.Empty<string>() : Repo(dir) ? new[] { dir } : Directory.GetDirectories(dir).Where(Repo).ToArray();
-
-    /// Hỏi GitHub trạng thái mới nhất, để so đúng cả khi vừa đẩy từ máy khác. Chỉ cập nhật thông tin, không đụng vào file.
-    public static void Fetch(string dir)
+    static void Look()
     {
-        try { Parallel.ForEach(Repos(dir), new ParallelOptions { MaxDegreeOfParallelism = 3 }, r => { try { Git(r, "fetch", "--quiet", "--no-tags"); } catch { } }); } catch (Exception ex) { Log.Write("Guard: " + ex.Message); }
+        var s = Git("status", "--porcelain") || Git("log", "--branches", "--not", "--remotes", "--oneline", "-n1") ? "push" : Git("log", "HEAD..@{upstream}", "--oneline", "-n1") ? "pull" : "";
+        if (s == State) return;
+        State = s;
+        App.Ui.Post(_ => { foreach (var w in App.Windows.ToList()) w.Text = Title; App.Broadcast(new { type = "dev", state = State }); }, null);
     }
 
-    /// Tên các dự án còn thay đổi chưa commit hoặc commit chưa đẩy.
-    public static string[] Unpushed(string dir)
+    /// Trước khi thoát hẳn bản DEV.
+    public static bool MayQuit(IWin32Window? owner)
     {
-        if (dir.Length == 0 || !Directory.Exists(dir)) return Array.Empty<string>();
-        try
-        {
-            var repos = Repos(dir);
-            var bad = new List<string>();
-            var work = Task.WhenAll(repos.Select(r => Task.Run(() => { if (Git(r, "status", "--porcelain") || Git(r, "log", "--branches", "--not", "--remotes", "--oneline", "-n1")) lock (bad) bad.Add(Path.GetFileName(r.TrimEnd('\\'))); })));
-            work.Wait(3500);   // Windows chỉ chờ khoảng 5 giây
-            lock (bad) return bad.OrderBy(x => x).ToArray();
-        }
-        catch (Exception ex) { Log.Write("Guard: " + ex.Message); return Array.Empty<string>(); }
+        if (Code.Length == 0 || App.TestScript != null) return true;
+        try { if (!Task.Run(Look).Wait(5000)) return true; } catch { return true; }
+        if (State != "push") return true;
+        var no = new TaskDialogButton("Quay lại"); var yes = new TaskDialogButton("Vẫn đóng");
+        var p = new TaskDialogPage { Caption = "M Stack DEV", Heading = "Còn thay đổi chưa đưa lên GitHub", Text = "Nếu đóng bây giờ, máy khác sẽ không có phần vừa sửa và việc tắt máy cũng không được nhắc nữa.", Icon = TaskDialogIcon.Warning, AllowCancel = true, DefaultButton = no };
+        p.Buttons.Add(no); p.Buttons.Add(yes);
+        return (owner == null ? TaskDialog.ShowDialog(p) : TaskDialog.ShowDialog(owner, p)) == yes;
     }
-    static bool Git(string repo, params string[] args)
+
+    /// Chạy git trong thư mục code. true nếu lệnh thành công và có in ra gì đó.
+    static bool Git(params string[] args)
     {
-        var i = new ProcessStartInfo("git") { WorkingDirectory = repo, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+        var i = new ProcessStartInfo("git") { WorkingDirectory = Code, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
         i.Environment["GIT_TERMINAL_PROMPT"] = "0"; i.Environment["GCM_INTERACTIVE"] = "never";
         i.ArgumentList.Add("--no-optional-locks"); foreach (var a in args) i.ArgumentList.Add(a);
         using var p = Process.Start(i)!; var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(); return p.ExitCode == 0 && o.Trim().Length > 0;

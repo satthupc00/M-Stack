@@ -251,7 +251,7 @@ public static class Native
 public static class Log
 {
     static readonly object Gate = new();
-    public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MStackData");
+    public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Guard.Dev ? "MStackDevData" : "MStackData");
     public static void Write(string line)
     {
         try

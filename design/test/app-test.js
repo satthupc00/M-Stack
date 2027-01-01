@@ -44,7 +44,7 @@ try{
  for(const v of[0,20,100]){$('#size').value=v;setSize();await S(400);await shot('z'+v)}$('#size').value=60;setSize();
  $('#theme').click();await S(300);ok('giao diện sáng',light());await shot('s10-light');$('#theme').click();await S(100);
  // chặn tắt máy
- await call('set',{key:'guardDir',value:'E:\\Software\\0_Own_Software\\M Stack'});let g=await call('testGuard');ok('chặn tắt máy khi có code chưa đẩy',g.blocked,JSON.stringify(g));await call('set',{key:'guardDir',value:''});g=await call('testGuard');ok('không có gì thì cho tắt',!g.blocked,JSON.stringify(g));
+ {const g=await call('testGuard');R.push('INFO hỏi tắt máy: '+JSON.stringify(g))}
  // các cỡ cửa sổ, 14 tab
  while(tabs.length<14)addTab(S1);await S(400);
  for(const[w,h]of[[1920,1040],[1024,700],[820,600],[640,420]]){await call('testSize',{w,h});await S(350);const bad=[...document.querySelectorAll('.top button,.nav button,.foot button,.search,.addr,.credit,.sz')].filter(e=>e.offsetParent).filter(e=>{const r=e.getBoundingClientRect();if(!r.width)return true;if(r.left<0||r.right>innerWidth+.5||r.bottom>innerHeight+.5)return true;if(e.closest('.addr')&&!e.classList.contains('addr'))return false;const c=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(c&&(e.contains(c)||c.contains(e)))});ok(`nút đủ chỗ ${w}x${h}`,!bad.length&&document.documentElement.scrollWidth<=innerWidth,bad.map(e=>e.id||e.className).join(','));await shot('w'+w)}

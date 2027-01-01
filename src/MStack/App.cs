@@ -17,6 +17,7 @@ static class Program
     {
         VelopackApp.Build().OnBeforeUninstallFastCallback(_ => { Integration.WinE(false); Integration.Folders(false); Integration.Startup(false); }).Run();
 
+        if (Guard.Dev && args.Contains("--quit")) { Single.QuitRunning(); return; }
         string? open = null; bool tray = false;
         for (int i = 0; i < args.Length; i++)
         {
@@ -68,7 +69,7 @@ public static class App
             var menu = new ContextMenuStrip();
             menu.Items.Add("Mở M Stack", null, (_, _) => OpenExternal(""));
             menu.Items.Add("Thoát", null, (_, _) => Quit());
-            Tray = new NotifyIcon { Text = "M Stack", Icon = AppIcon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
+            Tray = new NotifyIcon { Text = Guard.Dev ? "M Stack DEV" : "M Stack", Icon = AppIcon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
             Tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenExternal(""); };
             Integration.Apply();
             Single.Listen(p => Ui.Post(_ => OpenExternal(p), null));
@@ -96,8 +97,10 @@ public static class App
         t.Start();
     }
 
-    public static void Quit()
+    public static void Quit() => Quit(true);
+    public static void Quit(bool ask)
     {
+        if (ask && !Guard.MayQuit(Current)) return;
         if (Jobs.Busy && MessageBox.Show("Đang copy / move file. Thoát sẽ dừng lại giữa chừng (file gốc vẫn còn).\nBạn vẫn muốn thoát?", "M Stack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         Jobs.CancelAll();
         if (Tray != null) Tray.Visible = false;
@@ -134,6 +137,7 @@ public static class App
     /// Win+E, shortcut, app khác nhờ mở thư mục.
     public static void OpenExternal(string path)
     {
+        if (path == Single.QuitWord) { Quit(false); return; }
         path = Clean(path);
         var w = Current;
         if (w == null) { Take().Begin(null, path.Length == 0 ? null : path); return; }
@@ -162,8 +166,16 @@ public static class App
 public static class Single
 {
     static Mutex? _m;
-    static string Name => "MStack-" + new string(Environment.UserName.Where(char.IsLetterOrDigit).ToArray());
+    static string Name => (Guard.Dev ? "MStackDev-" : "MStack-") + new string(Environment.UserName.Where(char.IsLetterOrDigit).ToArray());
     public static bool TryPrimary() { _m = new Mutex(true, @"Local\" + Name, out bool created); return created; }
+    public const string QuitWord = "::quit";
+    /// M Stack DEV.bat nhờ bản DEV đang chạy thoát ra để build lại; chờ tới khi thoát xong.
+    public static void QuitRunning()
+    {
+        if (TryPrimary()) return;
+        Send(QuitWord);
+        try { _m!.WaitOne(15_000); } catch (AbandonedMutexException) { }
+    }
     public static void Send(string path)
     {
         try
@@ -200,8 +212,6 @@ public sealed class Settings
     public bool OpenFolders { get; set; }
     public bool Startup { get; set; } = Updater.Installed;
     public bool Background { get; set; } = true;
-    /// Thư mục chứa các dự án cần nhắc đẩy lên GitHub trước khi tắt máy
-    public string GuardDir { get; set; } = "";
     /// Phần giao diện tự quản lý (bookmark, menu, cỡ thumbnail, tab lần trước…)
     public JsonObject Ui { get; set; } = new();
 
@@ -227,7 +237,7 @@ public sealed class Settings
 /// Gắn vào Windows, chỉ ghi trong registry của người dùng hiện tại, tắt là trả lại như cũ.
 public static class Integration
 {
-    const string Mark = "MStack";
+    const string Mark = Guard.Dev ? "MStackDev" : "MStack";   // bản DEV không đụng tới phần của bản cài
     static string Exe => Environment.ProcessPath ?? Application.ExecutablePath;
     public static void Apply() { var s = App.Settings; WinE(s.WinE); Folders(s.OpenFolders); Startup(s.Startup); }
 

@@ -20,7 +20,7 @@ public sealed class MainForm : Form
 
     public MainForm(bool spare)
     {
-        _spare = spare; Text = "M Stack"; BackColor = Chrome; MinimumSize = new Size(620, 400); StartPosition = FormStartPosition.Manual;
+        _spare = spare; Text = Guard.Title; BackColor = Chrome; MinimumSize = new Size(620, 400); StartPosition = FormStartPosition.Manual;
         if (App.AppIcon is { } ic) Icon = ic;
         Bounds = new Rectangle(-32000, -32000, App.Settings.W, App.Settings.H);
         Controls.Add(_web);
@@ -32,7 +32,7 @@ public sealed class MainForm : Form
     /// Đưa cửa sổ vào dùng. tabs = null: mở lại các tab lần trước.
     public void Begin(JsonNode? tabs, string? open, Rectangle? at = null)
     {
-        _spare = false; _begun = true; _tabs = tabs; _open = open;
+        Text = Guard.Title; _spare = false; _begun = true; _tabs = tabs; _open = open;
         if (at != null) Bounds = at.Value; else Place();
         App.Windows.Add(this);
         Prewarm();
@@ -107,7 +107,8 @@ public sealed class MainForm : Form
         if (last && !RealClose && !App.Settings.Background && e.CloseReason == CloseReason.UserClosing && App.TestScript == null)
         {
             if (Jobs.Busy) { Toast("Đang copy / move, đợi xong hoặc hủy trước khi đóng"); e.Cancel = true; return; }
-            BeginInvoke(App.Quit);
+            if (!Guard.MayQuit(this)) { e.Cancel = true; return; }
+            BeginInvoke(() => App.Quit(false));
         }
         base.OnFormClosing(e);
     }
@@ -189,7 +190,7 @@ public sealed class MainForm : Form
             case "ready":
                 _ready = true;
                 BeginInvoke(() => { if (_begun) SendInit(); });
-                return new { ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, icon = App.AppIcon != null, test = App.TestScript != null, jobs = Jobs.View() };
+                return new { dev = Guard.Dev, devState = Guard.State, ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, icon = App.AppIcon != null, test = App.TestScript != null, jobs = Jobs.View() };
             case "shown":
 #if DEBUG
                 if (App.TestScript != null && !_tested) { _tested = true; await _web.CoreWebView2.ExecuteScriptAsync(File.ReadAllText(App.TestScript)); }
@@ -242,13 +243,9 @@ public sealed class MainForm : Form
                     case "openFolders": st.OpenFolders = B("value"); Integration.Folders(st.OpenFolders); break;
                     case "startup": st.Startup = B("value"); Integration.Startup(st.Startup); break;
                     case "background": st.Background = B("value"); break;
-                    case "guardDir": st.GuardDir = S("value"); break;
                 }
                 st.Save(); App.Broadcast(new { type = "set", set = SetView() }); return null;
             case "update": if (App.Updater.Status == "available" && B("apply")) { if (Jobs.Busy) throw new IOException("Đang copy / move, đợi xong rồi cập nhật nhé"); await App.Updater.Apply(); } else await App.Updater.Check(); return null;
-            case "pickDir":
-                { using var d = new FolderBrowserDialog { Description = "Chọn 1 dự án, hoặc thư mục chứa nhiều dự án", UseDescriptionForTitle = true }; return d.ShowDialog(this) == DialogResult.OK ? d.SelectedPath : null; }
-            case "unpushed": { var g = st.GuardDir; return await Task.Run(() => Guard.Unpushed(g)); }
             case "pickExe":
                 { using var d = new OpenFileDialog { Title = "Chọn app để thêm vào menu chuột phải", Filter = "App (*.exe;*.bat;*.cmd;*.lnk)|*.exe;*.bat;*.cmd;*.lnk" }; return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null; }
             case "runWith":
@@ -272,7 +269,7 @@ public sealed class MainForm : Form
 #if DEBUG
     bool _tested;
 #endif
-    static object SetView() { var s = App.Settings; return new { theme = s.Theme, winE = s.WinE, openFolders = s.OpenFolders, startup = s.Startup, background = s.Background, guardDir = s.GuardDir }; }
+    static object SetView() { var s = App.Settings; return new { theme = s.Theme, winE = s.WinE, openFolders = s.OpenFolders, startup = s.Startup, background = s.Background }; }
     static System.Windows.Forms.Timer? _save;
     static void SaveSoon() { if (_save == null) { _save = new() { Interval = 800 }; _save.Tick += (_, _) => { _save!.Stop(); App.Settings.Save(); }; } _save.Stop(); _save.Start(); }
 
