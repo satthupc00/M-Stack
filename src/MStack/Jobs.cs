@@ -13,17 +13,31 @@ public sealed class Job
     public required string[] Items; public required string Dest; public required bool Move;
     /// over = ghi đè / gộp, both = giữ cả hai, skip = bỏ qua
     public string Conflict = "both";
+    /// Chọn riêng cho từng mục trùng tên: (over / both / skip, tên mới đã báo trong bảng). Mục không có ở đây thì theo Conflict.
+    public Dictionary<string, (string how, string name)>? Choice;
+    public string How(string src) => Choice != null && Choice.TryGetValue(src, out var c) ? c.how : Conflict;
+    /// Tên mới cho mục bị trùng: đúng tên đã báo nếu còn trống
+    public string NewName(string src, string dst, bool dir, HashSet<string> taken)
+    {
+        if (Choice != null && Choice.TryGetValue(src, out var c) && c.name.Length > 0 && Path.Combine(Dest, Path.GetFileName(c.name)) is var p && !taken.Contains(p) && !File.Exists(p) && !Directory.Exists(p)) return p;
+        return MStack.Files.Numbered(dst, dir, taken);
+    }
     public string State = "wait";   // wait | scan | run | pause | done | cancel | error
     public long Total, Done; public int Files, FilesDone;
     public readonly ConcurrentQueue<string> Errors = new();
     public readonly List<string> Created = new();
     public IntPtr Owner;
+    /// Cho Hoàn tác: các mục chép tới chỗ chưa có gì; Locked = lý do không hoàn tác được; Names = tên cũ cần trả lại khi đang hoàn tác
+    public readonly List<(string src, string dst)> Fresh = new(); public string? Locked; public Dictionary<string, string>? Names; public bool IsUndo => Names != null;
+    /// "" = copy / move, zip, rar, extract
+    public string Kind = "";
+    public string? Password, Tag; public readonly List<string> AskPassword = new();
     public readonly ManualResetEventSlim Gate = new(true);
     public readonly CancellationTokenSource Cts = new();
     public Task Task = Task.CompletedTask;
     public double Speed; long _lastDone; long _lastTick;
 
-    public string Title => Items.Length == 1 ? Path.GetFileName(Items[0].TrimEnd('\\')) : Items.Length + " mục";
+    public string Title => Items.Length == 1 ? Path.GetFileName(Items[0].TrimEnd('\\')) : Items.Length + " items";
     public void Tick()
     {
         long now = Stopwatch.GetTimestamp(), d = Interlocked.Read(ref Done);
@@ -48,16 +62,16 @@ public static class Jobs
     {
         lock (All) return All.Select(j => (object)new
         {
-            id = j.Id, title = j.Title, dest = j.Dest, move = j.Move, state = j.State, total = j.Total, done = Interlocked.Read(ref j.Done),
+            id = j.Id, title = j.Title, dest = j.Dest, move = j.Move, kind = j.Kind, state = j.State, total = j.Total, done = Interlocked.Read(ref j.Done),
             files = j.Files, filesDone = j.FilesDone, speed = j.State == "run" ? j.Speed : 0, errors = j.Errors.Take(20).ToArray(), errorCount = j.Errors.Count
         }).ToArray();
     }
 
     static void Raise() => Changed?.Invoke();
 
-    public static Job Add(string[] items, string dest, bool move, string conflict, IntPtr owner)
+    public static Job Add(string[] items, string dest, bool move, string conflict, IntPtr owner, string kind = "", string? password = null, string? tag = null, Dictionary<string, string>? names = null, Dictionary<string, (string, string)>? choice = null)
     {
-        var j = new Job { Items = items, Dest = dest, Move = move, Conflict = conflict, Owner = owner };
+        var j = new Job { Items = items, Dest = dest, Move = move, Conflict = conflict, Owner = owner, Kind = kind, Password = password, Tag = tag, Names = names, Choice = choice };
         lock (All) { All.RemoveAll(x => x.State is "done" or "cancel" && x.Errors.IsEmpty); All.Add(j); }
         _timer ??= new System.Threading.Timer(_ =>
         {
@@ -90,28 +104,33 @@ public static class Jobs
         try
         {
             j.State = "scan"; Raise();
+            if (j.Kind.Length > 0) { if (j.Kind == "zip") Zip.Run(j, Raise); else if (j.Kind == "rar") Pack.RunRar(j, Raise); else Pack.Extract(j, Raise); j.State = j.Cts.IsCancellationRequested ? "cancel" : j.Errors.IsEmpty ? "done" : "error"; return; }
             Directory.CreateDirectory(j.Dest);
             var files = new List<Item>(); var srcDirs = new List<string>(); var dirTimes = new List<(string src, string dst)>();
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var raw in j.Items)
             {
                 if (j.Cts.IsCancellationRequested) break;
                 var src = raw.Length > 3 ? raw.TrimEnd('\\') : raw;
                 bool dir = Directory.Exists(src);
-                if (!dir && !File.Exists(src)) { j.Errors.Enqueue("Không còn: " + src); continue; }
-                if (dir && (j.Dest + "\\").StartsWith(src + "\\", StringComparison.OrdinalIgnoreCase)) { j.Errors.Enqueue("Không thể chép thư mục vào chính nó: " + src); continue; }
-                var dst = Path.Combine(j.Dest, Path.GetFileName(src));
+                if (!dir && !File.Exists(src)) { j.Errors.Enqueue("No longer there: " + src); continue; }
+                if (dir && (j.Dest + "\\").StartsWith(src + "\\", StringComparison.OrdinalIgnoreCase)) { j.Errors.Enqueue("Can't copy a folder into itself: " + src); continue; }
+                var dst = Path.Combine(j.Dest, j.Names?.GetValueOrDefault(src) ?? Path.GetFileName(src));
                 bool same = string.Equals(src, dst, StringComparison.OrdinalIgnoreCase);
                 if (same && j.Move) continue;
+                var how = j.How(src);
                 bool exists = File.Exists(dst) || Directory.Exists(dst), typeClash = exists && dir != Directory.Exists(dst);
-                if (exists && !same && j.Conflict == "skip") continue;
-                if (exists && (same || typeClash || j.Conflict == "both")) { dst = Files.Unique(dst, dir); exists = false; }
+                if (exists && !same && how == "skip") continue;
+                if (taken.Contains(dst) || exists && (same || typeClash || how == "both")) { dst = same ? Files.Unique(dst, dir) : j.NewName(src, dst, dir, taken); exists = false; }
+                taken.Add(dst);
                 lock (j.Created) j.Created.Add(dst);
+                if (exists) j.Locked = "Can't undo the last " + (j.Move ? "move" : "copy") + " because it overwrote or merged files"; else j.Fresh.Add((src, dst));
 
                 // Cùng ổ đĩa: chỉ đổi chỗ, gần như tức thì
                 if (j.Move && !exists && SameVolume(src, dst) && Native.MoveFileEx(Native.Long(src), Native.Long(dst), 0)) continue;
                 if (!dir) { Add(j, files, src, dst, new FileInfo(src).Length, exists); continue; }
                 bool link = (File.GetAttributes(src) & FileAttributes.ReparsePoint) != 0;
-                if (link) { j.Errors.Enqueue("Bỏ qua thư mục liên kết: " + src); continue; }
+                if (link) { j.Errors.Enqueue("Skipped linked folder: " + src); continue; }
                 Scan(j, src, dst, files, srcDirs, dirTimes);
             }
             if (!j.Cts.IsCancellationRequested) { if (j.State == "scan") j.State = "run"; Raise(); CopyAll(j, files); }
@@ -125,7 +144,7 @@ public static class Jobs
         }
         catch (UnauthorizedAccessException) { Elevated(j); }
         catch (Exception ex) { j.Errors.Enqueue(ex.Message); j.State = "error"; Log.Write("Job: " + ex); }
-        finally { Slots.Release(); Raise(); App.Ui.Post(_ => App.Broadcast(new { type = "jobDone", id = j.Id, move = j.Move, title = j.Title, state = j.State, dest = j.Dest, created = j.Created, errors = j.Errors.Count }), null); }
+        finally { Slots.Release(); try { Undo.FromJob(j); } catch (Exception ex) { Log.Write("Undo: " + ex.Message); } Raise(); App.Ui.Post(_ => App.Broadcast(new { type = "jobDone", job = j.Id, move = j.Move, kind = j.Kind, tag = j.Tag, askPw = j.AskPassword, wrongPw = j.Password != null, title = j.Title, state = j.State, dest = j.Dest, created = j.Created, undo = j.IsUndo, ren = j.IsUndo ? j.Fresh.Where(x => !File.Exists(x.src) && !Directory.Exists(x.src)).Select(x => new[] { x.src, x.dst }).ToArray() : null, errors = j.Errors.Count }), null); }
     }
 
     /// Nơi cần quyền Admin (vd Program Files): nhờ Windows làm, Windows sẽ tự hỏi quyền.
@@ -133,10 +152,28 @@ public static class Jobs
     {
         try
         {
-            ushort f = (ushort)(0x40 | 0x200 | (j.Conflict == "both" ? 0x8 : 0));
-            var (code, ab) = Native.ShellOp(j.Owner, j.Move ? Native.Op.Move : Native.Op.Copy, j.Items, j.Dest, f).Result;
+            // giữ cả hai: tự đặt tên cho từng mục (0x1 = mỗi mục 1 nơi đến) để đúng với tên đã báo trong bảng hỏi
+            bool both = j.Conflict == "both" || j.Choice != null; string to = j.Dest; var items = j.Items;
+            if (both)
+            {
+                items = items.Select(p => p.TrimEnd('\\')).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
+                var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var l = new List<string>(); var keep = new List<string>();
+                foreach (var p in items)
+                {
+                    var d = Path.Combine(j.Dest, j.Names?.GetValueOrDefault(p) ?? Path.GetFileName(p)); bool dir = Directory.Exists(p);
+                    bool on = File.Exists(d) || Directory.Exists(d), same = string.Equals(d, p, StringComparison.OrdinalIgnoreCase); var how = j.How(p);
+                    if (on && !same && how == "skip") continue;
+                    if (taken.Contains(d) || on && (same || how == "both")) d = same ? Files.Unique(d, dir) : j.NewName(p, d, dir, taken);
+                    taken.Add(d); l.Add(d); keep.Add(p);
+                }
+                if (l.Count == 0) { j.State = "done"; return; }
+                items = keep.ToArray(); to = string.Join('\0', l);
+            }
+            ushort f = (ushort)(0x40 | 0x200 | (both ? 0x1 : 0));
+            var (code, ab) = Native.ShellOp(j.Owner, j.Move ? Native.Op.Move : Native.Op.Copy, items, to, f).Result;
             j.State = ab || code == 1223 ? "cancel" : code == 0 ? "done" : "error";
-            if (j.State == "error") j.Errors.Enqueue("Windows báo lỗi " + code);
+            j.Locked = "Can't undo the last action because it needed Admin rights";
+            if (j.State == "error") j.Errors.Enqueue("Windows reported error " + code);
         }
         catch (Exception ex) { j.State = "error"; j.Errors.Enqueue(ex.Message); }
     }
@@ -158,7 +195,7 @@ public static class Jobs
                 {
                     var t = Path.Combine(d, e.Name);
                     if (e is FileInfo f) { bool x = had && File.Exists(t); if (x && j.Conflict == "skip") continue; Add(j, files, f.FullName, t, f.Length, x); }
-                    else if ((e.Attributes & FileAttributes.ReparsePoint) != 0) j.Errors.Enqueue("Bỏ qua thư mục liên kết: " + e.FullName);
+                    else if ((e.Attributes & FileAttributes.ReparsePoint) != 0) j.Errors.Enqueue("Skipped linked folder: " + e.FullName);
                     else st.Push((e.FullName, t));
                 }
             }
@@ -214,7 +251,7 @@ public static class Jobs
         int err = ok ? 0 : Marshal.GetLastWin32Error();
         if (ok) try { Commit(j, f, target, counted); return; } catch (Win32Exception ex) { err = ex.NativeErrorCode; }
         if (f.Replace) try { File.Delete(target); } catch { }
-        if (!j.Cts.IsCancellationRequested) { Interlocked.Add(ref j.Done, f.Size - counted); j.Errors.Enqueue(f.Src + ": " + new Win32Exception(err).Message); }
+        if (!j.Cts.IsCancellationRequested) { Interlocked.Add(ref j.Done, f.Size - counted); j.Errors.Enqueue(f.Src + ": " + new Win32Exception(err).Message + (err is 32 or 33 ? Locks.Who(f.Src) is { Length: > 0 } w ? w : Locks.Who(f.Dst) : "")); }
     }
 
 #if DEBUG
@@ -234,10 +271,10 @@ public static class Jobs
             try
             {
                 // chỉ xoá file gốc khi bản mới đã đủ dung lượng
-                if (new FileInfo(f.Dst).Length != new FileInfo(f.Src).Length) throw new IOException("dung lượng bản sao không khớp, giữ lại file gốc");
+                if (new FileInfo(f.Dst).Length != new FileInfo(f.Src).Length) throw new IOException("the copy's size doesn't match, so the original was kept");
                 var a = File.GetAttributes(f.Src); if ((a & FileAttributes.ReadOnly) != 0) File.SetAttributes(f.Src, a & ~FileAttributes.ReadOnly);
                 File.Delete(f.Src);
             }
-            catch (Exception ex) { j.Errors.Enqueue(f.Src + ": " + ex.Message); }
+            catch (Exception ex) { j.Errors.Enqueue(f.Src + ": " + ex.Message + (Locks.Is(ex) ? Locks.Who(f.Src) : "")); }
     }
 }

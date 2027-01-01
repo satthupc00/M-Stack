@@ -106,7 +106,7 @@ public sealed class MainForm : Form
         bool last = App.Windows.Count <= 1;
         if (last && !RealClose && !App.Settings.Background && e.CloseReason == CloseReason.UserClosing && App.TestScript == null)
         {
-            if (Jobs.Busy) { Toast("Đang copy / move, đợi xong hoặc hủy trước khi đóng"); e.Cancel = true; return; }
+            if (Jobs.Busy) { Toast("Still copying / moving. Wait or cancel before closing"); e.Cancel = true; return; }
             if (!Guard.MayQuit(this)) { e.Cancel = true; return; }
             BeginInvoke(() => App.Quit(false));
         }
@@ -138,7 +138,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             Log.Write("InitWeb: " + ex);
-            if (!_spare) MessageBox.Show("Không mở được giao diện (Microsoft Edge WebView2).\n\n" + ex.Message, "M Stack", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!_spare) MessageBox.Show("Couldn't open the interface (Microsoft Edge WebView2).\n\n" + ex.Message, "M Stack", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -175,10 +175,10 @@ public sealed class MainForm : Form
         {
             int id = (int?)m["id"] ?? 0;
             try { var r = await Do((string)m["cmd"]!, m); if (id > 0) Post(new { id, r }); }
-            catch (Exception ex) { if (id > 0) Post(new { id, err = Say(ex) }); Log.Write($"{m["cmd"]}: {ex.Message}"); }
+            catch (Exception ex) { if (id > 0) Post(new { id, err = Say(ex), locked = (ex as LockedException)?.Apps }); Log.Write($"{m["cmd"]}: {ex.Message}"); }
         });
     }
-    static string Say(Exception e) => e switch { UnauthorizedAccessException => "Không có quyền truy cập", DirectoryNotFoundException => "Không tìm thấy thư mục", _ => e.Message };
+    static string Say(Exception e) => e switch { UnauthorizedAccessException => "Access denied", DirectoryNotFoundException => "Folder not found", _ => e.Message };
 
     async Task<object?> Do(string cmd, JsonObject m)
     {
@@ -190,7 +190,7 @@ public sealed class MainForm : Form
             case "ready":
                 _ready = true;
                 BeginInvoke(() => { if (_begun) SendInit(); });
-                return new { dev = Guard.Dev, devState = Guard.State, ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, test = App.TestScript != null, jobs = Jobs.View() };
+                return new { rar = Pack.Rar != null, dev = Guard.Dev, devState = Guard.State, ui = st.Ui, version = App.Updater.Version, light = !App.Dark, set = SetView(), quick = Files.Quick(), drives = await Task.Run(Files.Drives), index = Index.State, indexCount = Index.Count, test = App.TestScript != null, jobs = Jobs.View() };
             case "shown":
 #if DEBUG
                 if (App.TestScript != null && !_tested) { _tested = true; await _web.CoreWebView2.ExecuteScriptAsync(File.ReadAllText(App.TestScript)); }
@@ -202,31 +202,76 @@ public sealed class MainForm : Form
             case "stat": { var p = A("paths"); return await Task.Run(() => Files.Stat(p)); }
             case "search":
                 {
-                    var q = S("q"); var u = S("under"); bool only = B("only") && u.Length > 0;
+                    var q = S("q"); var u = S("under"); bool only = B("only") && u.Length > 0, hid = B("hidden"); var off = A("noDrives");
                     _find?.Cancel(); var c = _find = new CancellationTokenSource();   // gõ tiếp thì bỏ lượt tìm cũ
-                    try { var (hits, total, ms) = await Task.Run(() => only ? Index.SearchIn(q, u, 2000, c.Token) : Index.Search(q, u, 2000)); return new { hits, total, ms, state = only ? "ready" : Index.State, count = Index.Count }; }
+                    try { var (hits, total, ms) = await Task.Run(() => only ? Index.SearchIn(q, u, 2000, hid, c.Token) : Index.Search(q, u, 2000, hid, off)); return new { hits, total, ms, state = only ? "ready" : Index.State, count = Index.Count }; }
                     catch (OperationCanceledException) { return null; }
                 }
             case "text": { var p = S("path"); return await Task.Run(() => Files.Text(p)); }
+            case "dim": { var p = S("path"); return await Task.Run(() => Thumbs.Dim(p)); }
             case "pdf": return await Thumbs.PdfPages(S("path"));
             case "open": return Files.Open(S("path"));
-            case "rename": { var p = S("path"); var n = S("name"); await Task.Run(() => Files.Rename(p, n)); return true; }
-            case "mkdir": { var p = S("path"); return await Task.Run(() => Files.NewFolder(p)); }
-            case "del": return await Files.Delete(A("paths"), B("forever"), Handle);
+            case "rename": { var p = S("path"); var n = S("name"); var t0 = System.Diagnostics.Stopwatch.StartNew();
+                    // đổi luôn, chỉ khi vướng mới đợi app đọc xong thumbnail rồi thử lại
+                    bool ok = await Task.Run(() => { try { Files.Rename(p, n); return true; } catch (Exception e) when (Locks.Is(e) || e is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }) { return false; } });
+                    if (!ok) { using var _ = await Thumbs.Pause(new[] { p }); await Task.Run(() => Locks.Try(p, () => Files.Rename(p, n))); }
+                    Undo.Renamed(p, Path.Combine(Path.GetDirectoryName(p)!, n.Trim().TrimEnd('.')));
+                    if (t0.ElapsedMilliseconds > 300) Log.Write($"Rename slow: {t0.ElapsedMilliseconds} ms{(ok ? "" : ", was busy")}");
+                    return true;
+                }
+            case "lockFind": { var p = A("paths"); return await Task.Run(() => Locks.Find(p)); }
+            case "lockGo": { var p = A("paths"); int pid = I("pid"); return await Task.Run(() => Locks.Switch(p, pid)); }
+            case "lockEnd": { var p = A("paths"); int pid = I("pid"); var t = S("start"); await Task.Run(() => Locks.End(p, pid, t)); return true; }
+            case "mkdir": { var p = S("path"); return await Task.Run(() => { var n = Files.NewFolder(p); Undo.Made(Path.Combine(p, n)); return n; }); }
+            case "del":
+                {
+                    var p = A("paths"); bool forever = B("forever"); Release(p);
+                    using (await Thumbs.Pause(p)) await Task.Run(() => { var k = Locks.Blocked(p); if (k.Length > 0) throw new LockedException(Locks.Find(k)); });
+                    var t0 = DateTime.UtcNow; Undo.Deleting++;   // chỉ đổi trên luồng giao diện
+                    try { using var _ = await Thumbs.Pause(p); return await Files.Delete(p, forever, Handle); }
+                    finally
+                    {
+                        Log.Write($"Del {(DateTime.UtcNow - t0).TotalMilliseconds:0} ms");
+                        string[] gone; try { gone = await Task.Run(() => { var g = p.Where(x => !File.Exists(x) && !Directory.Exists(x)).ToArray(); if (!forever) Undo.Deleted(p, t0); else if (g.Length > 0) Undo.Block("Can't undo: the item was permanently deleted"); return g; }); } finally { Undo.Deleting--; }
+                        App.Broadcast(new { type = "fs", gone });
+                    }
+                }
+            case "undo": { var r = await Undo.Run(Handle); App.Broadcast(new { type = "fs", gone = r.Gone, back = r.Back, ren = r.Ren }); return r.Text; }
             case "clip": Files.SetClip(A("paths"), B("cut")); return true;
             case "clipText": if (S("text").Length > 0) Clipboard.SetText(S("text")); return true;
             case "clipGet": { var (p, cut) = Files.GetClip(); return new { paths = p, cut }; }
-            case "clash":   // những mục trùng tên ở nơi đến
+            case "clash": { var p = A("paths"); var d = S("dest"); return await Task.Run(() => Files.Clash(p, d)); }
+            case "job":
                 {
-                    var p = A("paths"); var d = S("dest");
-                    return await Task.Run(() => p.Where(x => !string.Equals(Path.GetDirectoryName(x.TrimEnd('\\')), d.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || x.Length <= 3).Select(x => Path.GetFileName(x.TrimEnd('\\'))).Where(n => n.Length > 0 && (File.Exists(Path.Combine(d, n)) || Directory.Exists(Path.Combine(d, n)))).ToArray());
+                    Dictionary<string, (string, string)>? ch = null;
+                    if (m["choice"] is JsonObject co) { ch = new(StringComparer.OrdinalIgnoreCase); foreach (var (k, v) in co) ch[k.TrimEnd('\\')] = ((string)v![0]!, (string)v[1]!); }
+                    // bảng hỏi vừa hiện ảnh của file sắp bị ghi đè: ngừng đọc ảnh đó cho tới khi chép xong
+                    var hold = await Thumbs.Pause(ch == null ? Array.Empty<string>() : ch.Where(x => x.Value.Item1 == "over").Select(x => Path.Combine(S("dest"), Path.GetFileName(x.Key))));
+                    var j = Jobs.Add(A("paths"), S("dest"), B("move"), S("conflict"), Handle, choice: ch); _ = j.Task.ContinueWith(_ => hold.Dispose());
                 }
-            case "job": Jobs.Add(A("paths"), S("dest"), B("move"), S("conflict"), Handle); if (B("fromClip") && B("move")) Clipboard.Clear(); return true;
+                if (B("fromClip") && B("move")) Clipboard.Clear(); return true;
+            case "pack": Jobs.Add(A("paths"), S("dest"), false, "both", Handle, S("kind"), S("pw") is { Length: > 0 } pw ? pw : null, S("tag")); return true;
+            case "openWith": { var p = S("path"); BeginInvoke(() => { try { Native.OpenWith(Handle, p); } catch (Exception ex) { Toast(ex.Message); } }); return true; }
             case "jobAct": Jobs.Act(I("job"), S("act")); return true;
             case "dragPaths": return App.Dragging;
             case "dropped": return A("paths");
             case "dragOut": DragOut(A("paths")); return null;
             case "shellMenu": Native.ShellMenu(Handle, A("paths"), S("dir"), Cursor.Position, (ModifierKeys & Keys.Shift) != 0); return null;
+            case "props": if (!Native.Properties(Handle, A("paths"))) { Toast("Windows could not open Properties for this"); return false; } return true;
+            case "propInfo": { var p = S("path"); return await Task.Run(() => Files.Props(p)); }
+            case "propStop": _size?.Cancel(); return null;
+            case "propSize":
+                {
+                    _size?.Cancel(); var c = _size = new CancellationTokenSource(); var p = A("paths"); int id = I("tag");
+                    try { var (size, files, dirs) = await Task.Run(() => Files.Measure(p, c.Token, (s, f, d) => App.Ui.Post(_ => Post(new { type = "propSize", tag = id, size = s, files = f, dirs = d }), null))); return new { size, files, dirs }; }
+                    catch (OperationCanceledException) { return null; }
+                }
+            case "setAttr":
+                {
+                    var p = S("path"); var a = S("attr") == "hid" ? FileAttributes.Hidden : FileAttributes.ReadOnly; bool on = B("on");
+                    await Task.Run(() => { if (Files.SetAttr(p, a, on) != on) { Undo.Attr(p, a, on); if (a == FileAttributes.Hidden) Index.Changed(p); } });
+                    App.Broadcast(new { type = "fs", gone = Array.Empty<string>(), back = new[] { p }, ren = Array.Empty<string[]>() }); return true;
+                }
             case "watch": Watch(S("path")); return null;
             case "strip": _strip = new RectangleF((float)(double)m["x"]!, (float)(double)m["y"]!, (float)(double)m["w"]!, (float)(double)m["h"]!); return null;
             case "tear": TabDrag.Start(this, m["tab"]!.DeepClone(), I("left")); return null;
@@ -251,9 +296,9 @@ public sealed class MainForm : Form
                     case "background": st.Background = B("value"); break;
                 }
                 st.Save(); App.Broadcast(new { type = "set", set = SetView() }); return null;
-            case "update": if (App.Updater.Status == "available" && B("apply")) { if (Jobs.Busy) throw new IOException("Đang copy / move, đợi xong rồi cập nhật nhé"); await App.Updater.Apply(); } else await App.Updater.Check(); return null;
+            case "update": if (App.Updater.Status == "available" && B("apply")) { if (Jobs.Busy) throw new IOException("Still copying / moving. Update after it finishes"); await App.Updater.Apply(); } else await App.Updater.Check(); return null;
             case "pickExe":
-                { using var d = new OpenFileDialog { Title = "Chọn app để thêm vào menu chuột phải", Filter = "App (*.exe;*.bat;*.cmd;*.lnk)|*.exe;*.bat;*.cmd;*.lnk" }; return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null; }
+                { using var d = new OpenFileDialog { Title = "Choose an app to add to the right-click menu", Filter = "App (*.exe;*.bat;*.cmd;*.lnk)|*.exe;*.bat;*.cmd;*.lnk" }; return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null; }
             case "runWith":
                 {
                     var i = new System.Diagnostics.ProcessStartInfo(S("exe")) { UseShellExecute = false, WorkingDirectory = S("dir") };
@@ -267,18 +312,36 @@ public sealed class MainForm : Form
             case "testMode": Jobs.Mode = I("m"); return null;
             case "testExplorer": { var w = System.Diagnostics.Stopwatch.StartNew(); await Native.ShellOp(Handle, Native.Op.Copy, A("paths"), S("dest"), 0x10 | 0x200 | 0x4); return w.ElapsedMilliseconds; }
             case "testSize": Size = new Size(I("w"), I("h")); return null;
+            case "testLock":
+                {
+                    // app giả đang giữ file: bản sao PowerShell tên riêng, có hoặc không có cửa sổ, tự tắt sau 40 giây
+                    var exe = Path.Combine(AppContext.BaseDirectory, "locktest.exe"); if (!File.Exists(exe)) File.Copy(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), exe);
+                    var q = S("path").Replace("'", "''"); var i = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+                    i.ArgumentList.Add("-NoProfile"); i.ArgumentList.Add("-Command");
+                    i.ArgumentList.Add($"$f=[IO.File]::Open('{q}','Open','Read','Read');" + (B("window") ? "Add-Type -A System.Windows.Forms;$w=New-Object Windows.Forms.Form;$w.Text='Lock test - a.png';$w.StartPosition='Manual';$w.Left=-9000;$w.WindowState='Minimized';$t=New-Object Windows.Forms.Timer;$t.Interval=40000;$t.Add_Tick({$w.Close()});$t.Start();[void]$w.ShowDialog()" : "Start-Sleep 40"));
+                    var pr = System.Diagnostics.Process.Start(i)!; for (int k = 0; k < 400 && Locks.Blocked(new[] { S("path") }, 0).Length == 0; k++) await Task.Delay(100); return pr.Id;
+                }
+            case "testKill": try { using var pr = System.Diagnostics.Process.GetProcessById(I("pid")); if (pr.ProcessName == "locktest") pr.Kill(); } catch (ArgumentException) { } return null;
+            case "testDialogs": return Native.TestDialogs();
             case "testDone": File.WriteAllText(Path.ChangeExtension(App.TestScript!, ".log"), S("text")); App.Tray?.Dispose(); Environment.Exit(0); return null;
 #endif
         }
-        throw new InvalidOperationException("Lệnh lạ: " + cmd);
+        throw new InvalidOperationException("Unknown command: " + cmd);
     }
 #if DEBUG
     bool _tested;
 #endif
-    CancellationTokenSource? _find;
+    CancellationTokenSource? _find, _size;
     static object SetView() { var s = App.Settings; return new { theme = s.Theme, winE = s.WinE, openFolders = s.OpenFolders, startup = s.Startup, background = s.Background }; }
     static System.Windows.Forms.Timer? _save;
     static void SaveSoon() { if (_save == null) { _save = new() { Interval = 800 }; _save.Tick += (_, _) => { _save!.Stop(); App.Settings.Save(); }; } _save.Stop(); _save.Start(); }
+
+    /// Ngừng theo dõi những thư mục sắp bị xóa / đổi tên: còn theo dõi thì Windows coi là đang được dùng và chặn lại.
+    public static void Release(IEnumerable<string> paths)
+    {
+        var l = paths.Select(p => p.TrimEnd('\\') + "\\").ToArray();
+        foreach (var w in App.Windows.ToList()) if (w._watch is { } x && l.Any(p => (x.Path.TrimEnd('\\') + "\\").StartsWith(p, StringComparison.OrdinalIgnoreCase))) { x.Dispose(); w._watch = null; }
+    }
 
     /// Theo dõi thư mục đang xem để tự làm mới khi có thay đổi.
     void Watch(string path)

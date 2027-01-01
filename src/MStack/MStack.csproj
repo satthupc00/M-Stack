@@ -15,7 +15,7 @@
     <TieredPGO>true</TieredPGO>
     <AssemblyName>MStack</AssemblyName>
     <RootNamespace>MStack</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>M Stack</Product>
     <AssemblyTitle>M Stack</AssemblyTitle>
     <Company>Mondiro</Company>
@@ -28,6 +28,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
     <PackageReference Include="Velopack" Version="0.0.1298" />
   </ItemGroup>
   <ItemGroup>

@@ -67,8 +67,8 @@ public static class App
         if (TestScript == null)
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Mở M Stack", null, (_, _) => OpenExternal(""));
-            menu.Items.Add("Thoát", null, (_, _) => Quit());
+            menu.Items.Add("Open M Stack", null, (_, _) => OpenExternal(""));
+            menu.Items.Add("Exit", null, (_, _) => Quit());
             Tray = new NotifyIcon { Text = Guard.Dev ? "M Stack DEV" : "M Stack", Icon = AppIcon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
             Tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenExternal(""); };
             Integration.Apply();
@@ -101,7 +101,7 @@ public static class App
     public static void Quit(bool ask)
     {
         if (ask && !Guard.MayQuit(Current)) return;
-        if (Jobs.Busy && MessageBox.Show("Đang copy / move file. Thoát sẽ dừng lại giữa chừng (file gốc vẫn còn).\nBạn vẫn muốn thoát?", "M Stack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        if (Jobs.Busy && MessageBox.Show("Files are still being copied / moved. Exiting will stop midway (the originals are kept).\nExit anyway?", "M Stack", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         Jobs.CancelAll();
         if (Tray != null) Tray.Visible = false;
         foreach (var w in Windows.ToList()) { w.RealClose = true; w.Close(); }

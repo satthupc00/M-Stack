@@ -1,17 +1,29 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "date": "2027-01-01",
   "new": [
-    "Bản đầu tiên của M Stack, dùng thay cho Explorer của Windows.",
-    "Tab như Chrome: kéo ra thành cửa sổ riêng, kéo lại để gộp.",
-    "Copy / move có hàng chờ, tạm dừng, hủy và hỏi khi trùng tên.",
-    "Tìm file theo tên trên mọi ổ, kết quả hiện ngay khi gõ.",
-    "Xem nhanh ảnh, PSD, PDF và file chữ.",
-    "Cây thư mục luôn theo đúng thư mục đang mở.",
-    "Bookmark, đổi cỡ thumbnail bằng thanh trượt, tùy biến menu chuột phải.",
-    "Giao diện tối, sáng hoặc theo Windows.",
-    "Win+E và thư mục mở từ app khác sẽ vào M Stack, tắt được trong Cài đặt."
+    "Nén ZIP, nén RAR (máy cần có WinRAR) và giải nén zip, rar, 7z, tar ngay trong menu chuột phải, có hỏi mật khẩu.",
+    "Ctrl+Z hoàn tác xóa, move, copy, đổi tên, tạo thư mục, nén và giải nén (trừ xóa hẳn và ghi đè).",
+    "Tìm trong thư mục đang mở. Ctrl+Shift+F để tìm trên mọi ổ.",
+    "Chuột phải kết quả tìm kiếm, chọn \"Open file location\" để mở thư mục chứa file.",
+    "Khi chép trùng tên: hiện ảnh của cả hai file để so, chọn ghi đè, bỏ qua hoặc đổi tên file mới thành _1, _2… Tick \"Don't ask again\" để làm vậy cho các file còn lại.",
+    "Kiểu xem danh sách nhỏ cuộn ngang: kéo thanh trượt hết về bên trái. Có 2 icon để đổi nhanh giữa danh sách và thumbnail.",
+    "Bảng Properties riêng theo màu của app (Alt+Enter), nút \"Advanced…\" mở bảng của Windows.",
+    "File đang bị app khác giữ: cho biết app nào, chuyển qua app đó hoặc tắt app chạy ngầm, rồi tự đổi tên hoặc xóa tiếp.",
+    "Chuột phải ổ đĩa để ẩn khỏi This PC, Tree và tìm kiếm.",
+    "\"Open with…\" trong menu chuột phải, và thông tin file khi rê chuột."
   ],
-  "improved": [],
-  "fixed": []
+  "improved": [
+    "Giao diện chuyển sang tiếng Anh.",
+    "Tên mới hiện ngay khi bấm Enter, kể cả khi ổ đĩa đang bận.",
+    "Quick view tắt sẵn, bấm Ctrl+Q để bật.",
+    "Icon dưới taskbar giống logo trong app, thanh trên cùng và ô đổi tên gọn hơn."
+  ],
+  "fixed": [
+    "Chọn thư mục bên Tree rồi bấm Del không xóa.",
+    "Tìm kiếm vẫn ra file ẩn và file hệ thống khi đang tắt \"Show hidden files\".",
+    "Tìm kiếm còn hiện đường dẫn cũ sau khi đổi tên thư mục.",
+    "Copy xong không báo và không tự chọn file vừa chép.",
+    "Bấm F2 làm chữ bị lệch."
+  ]
 }

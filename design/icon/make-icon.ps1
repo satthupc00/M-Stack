@@ -1,4 +1,4 @@
-# Xuat bo icon tu 2 file logo goc. Chay: powershell -File make-icon.ps1
+# Xuat bo icon tu logo goc, moi co deu dung chung 1 hinh. Chay: powershell -File make-icon.ps1
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Drawing; using System.Drawing.Drawing2D; using System.Drawing.Imaging; using System.IO; using System.Runtime.InteropServices;
 public static class Ico {
@@ -31,8 +31,7 @@ public static class Ico {
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent (Split-Path -Parent $here)
 $big = [Ico]::Clean((Join-Path $here 'source-logo.png'), 0.97)
-$small = [Ico]::Clean((Join-Path $here 'source-logo-small.png'), 1.0)
-$all = @(); foreach ($n in 16,20,24,32) { $all += [Ico]::Size($small, $n) }; foreach ($n in 40,48,64,128,256) { $all += [Ico]::Size($big, $n) }
+$all = @(); foreach ($n in 16,20,24,32,40,48,64,128,256) { $all += [Ico]::Size($big, $n) }
 New-Item -ItemType Directory -Force (Join-Path $root 'build') | Out-Null
 $big.Save((Join-Path $root 'build\icon-1024.png'))
 ([Ico]::Size($big, 512)).Save((Join-Path $root 'build\icon.png'))

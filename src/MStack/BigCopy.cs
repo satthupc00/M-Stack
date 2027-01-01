@@ -43,7 +43,7 @@ public static unsafe class BigCopy
                 byte* cur = a, next = b; long pos = 0; int n = Read(r, cur, block, 0, size);
                 while (pos < size)
                 {
-                    if (n <= 0) throw new EndOfStreamException("File gốc bị thay đổi trong lúc chép");
+                    if (n <= 0) throw new EndOfStreamException("The source file changed while it was being copied");
                     Task<int>? ahead = null; long np = pos + n; byte* nx = next;
                     if (b != null && np < size) { ahead = Task.Run(() => Read(r, nx, block, np, size)); }
                     try { Write(w, cur, (n + Align - 1) / Align * Align, pos); }

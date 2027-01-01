@@ -116,6 +116,11 @@ public static class Native
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tpl);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool DeviceIoControl(SafeFileHandle h, uint code, int[] inBuf, int inSize, byte[] outBuf, int outSize, out int ret, IntPtr ov);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct OPENAS { public string File; public string? Class; public int Flags; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHOpenWithDialog(IntPtr owner, ref OPENAS o);
+    /// Bảng chọn app của Windows.
+    public static void OpenWith(IntPtr owner, string file) { var o = new OPENAS { File = file, Flags = 1 | 4 }; int r = SHOpenWithDialog(owner, ref o); if (r < 0 && r != unchecked((int)0x800704C7)) throw new System.ComponentModel.Win32Exception(r); }
+
     static readonly Dictionary<char, bool> _hdd = new();
     static readonly Dictionary<char, int> _disk = new();
     /// Hai đường dẫn có nằm trên cùng 1 ổ cứng thật không (2 phân vùng của 1 HDD vẫn là cùng ổ).
@@ -199,6 +204,63 @@ public static class Native
     static Guid _bhidUi = new("3981e225-f559-11d3-8e3a-00c04f6837d5"), _bhidView = new("3981e226-f559-11d3-8e3a-00c04f6837d5");
 
     public static IContextMenu2? Menu2; public static IContextMenu3? Menu3;
+
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    /// Cho bài test: tên các bảng Windows mà chính app này đang mở, rồi đóng lại.
+    public static string[] TestDialogs()
+    {
+        var o = new List<string>();
+        EnumWindows((h, _) =>
+        {
+            GetWindowThreadProcessId(h, out var pid); var s = new System.Text.StringBuilder(256);
+            if (pid != Environment.ProcessId || !IsWindowVisible(h) || GetClassName(h, s, 256) == 0 || s.ToString() != "#32770") return true;
+            s.Clear(); GetWindowText(h, s, 256); o.Add(s.ToString()); PostMessage(h, 0x10, 0, 0); return true;
+        }, 0);
+        return o.ToArray();
+    }
+
+    static Guid _bhidData = new("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4"), _iidData = new("0000010e-0000-0000-c000-000000000046");
+    [DllImport("shell32.dll")] static extern int SHMultiFileProperties(IntPtr data, uint flags);
+
+    /// Mở bảng Properties của Windows cho file, thư mục, ổ đĩa. Chọn nhiều mục thì ra 1 bảng chung.
+    public static bool Properties(IntPtr hwnd, string[] paths)
+    {
+        var pidls = new List<IntPtr>(); IntPtr p = IntPtr.Zero, va = IntPtr.Zero, vw = IntPtr.Zero; object? com = null; var menu = CreatePopupMenu();
+        try
+        {
+            foreach (var f in paths) if (SHParseDisplayName(f, IntPtr.Zero, out var id, 0, out _) == 0) pidls.Add(id);
+            if (pidls.Count == 0 || SHCreateShellItemArrayFromIDLists((uint)pidls.Count, pidls.ToArray(), out var arr) != 0 || arr == null) return false;
+            int hr = arr.BindToHandler(IntPtr.Zero, ref _bhidUi, ref _iidMenu, out p);
+            if (hr == 0)
+            {
+                com = Marshal.GetObjectForIUnknown(p); var cm = (IContextMenu)com;
+                cm.QueryContextMenu(menu, 0, 1, 0x7FFF, 0);
+                va = Marshal.StringToHGlobalAnsi("properties"); vw = Marshal.StringToHGlobalUni("properties");
+                var ci = new CMINVOKECOMMANDINFOEX { cbSize = Marshal.SizeOf<CMINVOKECOMMANDINFOEX>(), fMask = 0x4000, hwnd = hwnd, nShow = 1, lpVerb = va, lpVerbW = vw };
+                hr = cm.InvokeCommand(ref ci);
+            }
+            if (hr < 0 && paths.Length > 1)
+            {
+                // các file nằm ở nhiều thư mục khác nhau (kết quả tìm kiếm)
+                IntPtr dat = IntPtr.Zero;
+                try { if ((hr = arr.BindToHandler(IntPtr.Zero, ref _bhidData, ref _iidData, out dat)) == 0) hr = SHMultiFileProperties(dat, 0); }
+                finally { if (dat != IntPtr.Zero) Marshal.Release(dat); }
+            }
+            if (hr < 0) Log.Write($"Properties 0x{hr:X8}");
+            return hr >= 0;
+        }
+        catch (Exception ex) { Log.Write("Properties: " + ex.Message); return false; }
+        finally
+        {
+            DestroyMenu(menu); Marshal.FreeHGlobal(va); Marshal.FreeHGlobal(vw);
+            if (com != null) Marshal.FinalReleaseComObject(com);
+            if (p != IntPtr.Zero) Marshal.Release(p);
+            foreach (var i in pidls) Marshal.FreeCoTaskMem(i);
+        }
+    }
 
     /// Hiện menu chuột phải gốc của Windows cho các file, hoặc cho nền thư mục nếu không chọn file nào.
     public static void ShellMenu(IntPtr hwnd, string[] paths, string dir, Point at, bool extended)

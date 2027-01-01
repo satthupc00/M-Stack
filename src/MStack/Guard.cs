@@ -27,7 +27,7 @@ public sealed class Guard : Form
     }
     /// "" = đã lên GitHub hết, "push" = còn thay đổi chưa đẩy, "pull" = GitHub có bản mới hơn trên máy này.
     public static string State { get; private set; } = "";
-    public static string Title => !Dev ? "M Stack" : State switch { "push" => "M Stack DEV – Còn thay đổi chưa đưa lên GitHub", "pull" => "M Stack DEV – GitHub có bản mới hơn", _ => "M Stack DEV" };
+    public static string Title => !Dev ? "M Stack" : State switch { "push" => "M Stack DEV – Changes not on GitHub yet", "pull" => "M Stack DEV – GitHub has a newer version", _ => "M Stack DEV" };
 
     public static void Start()
     {
@@ -69,10 +69,10 @@ public sealed class Guard : Form
 
     static string Reason()
     {
-        if (Jobs.Busy) return "Đang copy / move file, chờ xong rồi hãy tắt máy.";
+        if (Jobs.Busy) return "Files are still being copied / moved. Wait until it finishes before shutting down.";
         if (Code.Length == 0) return "";
         try { Task.Run(Look).Wait(3500); } catch (Exception ex) { Log.Write("Guard: " + ex.Message); }   // Windows chỉ chờ khoảng 5 giây; chậm quá thì dùng kết quả lần xem gần nhất
-        return State == "push" ? "Còn thay đổi chưa đưa lên GitHub. Quay lại và nhắn \"up lên nhé\" trước khi tắt máy." : "";
+        return State == "push" ? "Some changes are not on GitHub yet. Go back and ask Claude to push them before shutting down." : "";
     }
 
     static void Look()
@@ -89,8 +89,8 @@ public sealed class Guard : Form
         if (Code.Length == 0 || App.TestScript != null) return true;
         try { if (!Task.Run(Look).Wait(5000)) return true; } catch { return true; }
         if (State != "push") return true;
-        var no = new TaskDialogButton("Quay lại"); var yes = new TaskDialogButton("Vẫn đóng");
-        var p = new TaskDialogPage { Caption = "M Stack DEV", Heading = "Còn thay đổi chưa đưa lên GitHub", Text = "Nếu đóng bây giờ, máy khác sẽ không có phần vừa sửa và việc tắt máy cũng không được nhắc nữa.", Icon = TaskDialogIcon.Warning, AllowCancel = true, DefaultButton = no };
+        var no = new TaskDialogButton("Go back"); var yes = new TaskDialogButton("Close anyway");
+        var p = new TaskDialogPage { Caption = "M Stack DEV", Heading = "Some changes are not on GitHub yet", Text = "If you close now, your other computers won't have the latest changes, and you won't be reminded at shutdown.", Icon = TaskDialogIcon.Warning, AllowCancel = true, DefaultButton = no };
         p.Buttons.Add(no); p.Buttons.Add(yes);
         return (owner == null ? TaskDialog.ShowDialog(p) : TaskDialog.ShowDialog(owner, p)) == yes;
     }

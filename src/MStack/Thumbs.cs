@@ -14,6 +14,21 @@ namespace MStack;
 /// Thumbnail + icon + trang PDF + PSD, phục vụ cho giao diện qua địa chỉ https://img.mstack/...
 public static class Thumbs
 {
+    /// Kích thước ảnh [rộng, cao], chỉ đọc phần đầu file nên nhanh cả với ảnh lớn.
+    public static async Task<int[]?> Dim(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var h = new byte[26]; var x = Path.GetExtension(path).ToLowerInvariant();
+            if (x is ".psd" or ".psb") { f.ReadExactly(h); return new[] { h[18] << 24 | h[19] << 16 | h[20] << 8 | h[21], h[14] << 24 | h[15] << 16 | h[16] << 8 | h[17] }; }
+            if (x == ".tga") { f.ReadExactly(h); return new[] { h[12] | h[13] << 8, h[14] | h[15] << 8 }; }
+            var d = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(f.AsRandomAccessStream());
+            return new[] { (int)d.OrientedPixelWidth, (int)d.OrientedPixelHeight };
+        }
+        catch { return null; }
+    }
+
     static readonly BlockingCollection<Action> Q = new(new ConcurrentStack<Action>());   // xem cái mới nhất trước
     static readonly ConcurrentDictionary<string, byte[]> Icons = new(StringComparer.OrdinalIgnoreCase);
     static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".psd", ".tif", ".tiff" };
@@ -35,17 +50,41 @@ public static class Thumbs
         return tcs.Task;
     }
 
+    // ---- file đang được đọc để làm thumbnail. Trước khi xóa / đổi tên phải đợi đọc xong, không thì Windows báo "đang được dùng"
+    static readonly ConcurrentDictionary<object, string> Reading = new();
+    static readonly ConcurrentDictionary<object, string[]> Held = new();
+    static bool Under(string p, string[] dirs) => dirs.Any(d => (p.TrimEnd('\\') + "\\").StartsWith(d, StringComparison.OrdinalIgnoreCase));
+    static byte[]? Read(string path, Func<byte[]?> f)
+    {
+        var k = new object(); Reading[k] = path;
+        try { return Held.Values.Any(h => Under(path, h)) ? null : f(); } finally { Reading.TryRemove(k, out _); }
+    }
+    static async Task<byte[]?> ReadAsync(string path, Func<Task<byte[]?>> f)
+    {
+        var k = new object(); Reading[k] = path;
+        try { return Held.Values.Any(h => Under(path, h)) ? null : await f(); } finally { Reading.TryRemove(k, out _); }
+    }
+    sealed class Hold(object key) : IDisposable { public void Dispose() => Held.TryRemove(key, out _); }
+    /// Tạm ngừng đọc các mục này cho tới khi Dispose, và đợi lượt đang đọc dở (tối đa 3 giây).
+    public static async Task<IDisposable> Pause(IEnumerable<string> paths)
+    {
+        var k = new object(); var l = paths.Select(p => p.TrimEnd('\\') + "\\").ToArray(); Held[k] = l;
+        for (int i = 0; i < 150 && Reading.Values.Any(p => Under(p, l)); i++) await Task.Delay(20);
+        return new Hold(k);
+    }
+
     public static Task<byte[]?> Get(string kind, string path, int size, int page) => kind switch
     {
         "t" => Run(() => Thumb(path, size)),
-        "i" => Run(() => Icon(path, size)),
+        "i" => Run(() => Read(path, () => Icon(path, size))),
         "peek" => Run(() => Peek(path, size)),
-        "psd" => Run(() => Encode(Psd.Read(path, 4096))),
-        "pdf" => Pdf(path, page, size),
+        "psd" => Run(() => Read(path, () => Encode(Psd.Read(path, 4096)))),
+        "pdf" => ReadAsync(path, () => Pdf(path, page, size)),
         _ => Task.FromResult<byte[]?>(null)
     };
 
-    static byte[]? Thumb(string path, int size)
+    static byte[]? Thumb(string path, int size) => Read(path, () => ThumbOf(path, size));
+    static byte[]? ThumbOf(string path, int size)
     {
         if (path.EndsWith(".psd", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".psb", StringComparison.OrdinalIgnoreCase)) return Cached(path, size, () => Encode(Shrink(Psd.Read(path, size * 2), size)));
         return Shell(path, size, 0x8);   // THUMBNAILONLY, kho thumbnail của Windows tự nhớ
