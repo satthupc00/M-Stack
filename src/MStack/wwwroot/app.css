@@ -30,7 +30,7 @@ input,select{font:inherit;color:var(--text)}
 .strip{flex:1;display:flex;align-items:flex-end;border-radius:8px 8px 0 0;transition:box-shadow var(--t-fast)}
 .strip.drop{box-shadow:0 0 0 1px var(--red);background:rgba(229,56,59,.08)}
 .tabs{display:flex;align-items:flex-end;position:relative;flex:0 1 auto}
-.tab{position:relative;display:flex;align-items:center;gap:8px;height:38px;width:190px;flex:0 1 190px;min-width:38px;padding:0 8px 0 12px;border-radius:9px 9px 0 0;color:var(--muted);background:var(--chrome);cursor:default;touch-action:none;transition:color var(--t-fast),background-color var(--t-fast)}
+.tab{position:relative;display:flex;align-items:center;gap:8px;height:38px;width:190px;flex:0 1 190px;min-width:12px;overflow:hidden;container-type:inline-size;padding:0 8px 0 12px;border-radius:9px 9px 0 0;color:var(--muted);background:var(--chrome);cursor:default;touch-action:none;transition:color var(--t-fast),background-color var(--t-fast)}
 .tab .i{color:var(--warn)}.tab span{flex:1}
 .tab:hover{background:var(--hover);color:var(--text)}
 .tab.on{background:var(--panel);color:var(--strong);z-index:2;min-width:70px}
@@ -39,6 +39,8 @@ input,select{font:inherit;color:var(--text)}
 .tab.ghost{border:1px dashed var(--red);opacity:.7}
 .tab .x{width:22px;height:22px;padding:0;border-radius:5px;display:grid;place-items:center;flex:none;opacity:0}.tab .x .i{width:12px;height:12px;color:inherit}
 .tab:hover .x,.tab.on .x{opacity:.75}.tab .x:hover{background:var(--line);opacity:1}
+.slim .tab:not(.on){padding:0 2px;gap:0;justify-content:center}.slim .tab:not(.on) span{display:none}.slim .tab .i{flex-shrink:1}
+@container (max-width:72px){.tab:not(.on) .x{display:none}}
 .strip>.ib{margin:0 0 3px 6px}
 .tools{display:flex;align-items:center;gap:4px;flex:none}
 .upd.ok{color:var(--green)}.upd.new{color:var(--green);animation:pulse 1.4s ease-in-out infinite}.upd.busy svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{50%{opacity:.45}}

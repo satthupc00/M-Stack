@@ -19,7 +19,7 @@ public sealed class Guard : Form
         if (_me != null) return;
         SetProcessShutdownParameters(0x3FF, 0);   // được hỏi trước các app khác
         _me = new Guard(); _me.Show();
-        _ = Task.Run(async () => { await Task.Delay(20_000); while (true) { Refresh(App.Settings.GuardDir); await Task.Delay(TimeSpan.FromMinutes(10)); } });
+        _ = Task.Run(async () => { await Task.Delay(20_000); while (true) { Fetch(App.Settings.GuardDir); await Task.Delay(TimeSpan.FromMinutes(10)); } });
     }
 
     Guard()
@@ -56,7 +56,7 @@ public sealed class Guard : Form
     static string[] Repos(string dir) => dir.Length == 0 || !Directory.Exists(dir) ? Array.Empty<string>() : Repo(dir) ? new[] { dir } : Directory.GetDirectories(dir).Where(Repo).ToArray();
 
     /// Hỏi GitHub trạng thái mới nhất, để so đúng cả khi vừa đẩy từ máy khác. Chỉ cập nhật thông tin, không đụng vào file.
-    public static new void Refresh(string dir)
+    public static void Fetch(string dir)
     {
         try { Parallel.ForEach(Repos(dir), new ParallelOptions { MaxDegreeOfParallelism = 3 }, r => { try { Git(r, "fetch", "--quiet", "--no-tags"); } catch { } }); } catch (Exception ex) { Log.Write("Guard: " + ex.Message); }
     }

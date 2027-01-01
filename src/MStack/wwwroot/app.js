@@ -113,7 +113,7 @@ async function openIt(f){if(f.d)return go(f.p);try{const d=await call('open',{pa
 /* ---- tab + thanh địa chỉ + bookmark ---- */
 const tabHtml=t=>`<div class="tab${t==act?' on':''}" data-t="${t.id}" title="${esc(t.path||'This PC')}">${ic(!t.path||isRoot(t.path)?'drive':'folder')}<span class="el">${esc(nameOf(t.path))}</span><button class="x" title="Đóng tab (Ctrl+W)" aria-label="Đóng tab">${ic('x')}</button></div>`;
 function rTabs(){$('#tabs').innerHTML=tabs.map(tabHtml).join('');stripRect()}
-const stripRect=()=>{const r=$('#strip').getBoundingClientRect();call('strip',{x:r.x,y:r.y,w:r.width,h:r.height})};
+const stripRect=()=>{const r=$('#strip').getBoundingClientRect();$('#tabs').classList.toggle('slim',r.width/tabs.length<62);call('strip',{x:r.x,y:r.y,w:r.width,h:r.height})};
 addEventListener('resize',stripRect);
 function rNav(){$('#addr').innerHTML=chain(act.path).map((p,i)=>(i?ic('right'):'')+`<button class="el" data-p="${esc(p)}">${esc(nameOf(p))}</button>`).join('');fitAddr();$('#bk').disabled=!act.b.length;$('#fwd').disabled=!act.f.length;$('#up').disabled=!act.path;$('#star').classList.toggle('on',(ui.marks||[]).some(m=>eq(m.p,act.path)))}
 /* hẹp quá thì giấu bớt các cấp ở giữa, luôn giữ thư mục đang mở */
