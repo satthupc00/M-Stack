@@ -63,8 +63,7 @@ public static class Zip
             }
             if (j.Cts.IsCancellationRequested) return;
             if (j.FilesDone == 0 && !j.Errors.IsEmpty) return;   // không đọc được gì thì không để lại file zip rỗng
-            dest = Pack.Free(dest);
-            File.Move(tmp, dest); ok = true;
+            dest = Pack.Put(tmp, dest); ok = true;
             lock (j.Created) j.Created.Add(dest);
         }
         catch (UnauthorizedAccessException) { j.Errors.Enqueue("No permission to create files here: " + j.Dest); }

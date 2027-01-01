@@ -12,6 +12,7 @@ public sealed class MainForm : Form
     static Color Chrome => App.Dark ? Color.FromArgb(0x1F, 0x21, 0x26) : Color.FromArgb(0xE4, 0xE7, 0xEC);
     readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Chrome };
     bool _spare, _ready, _begun;
+    public bool Ready => _ready;
     public bool RealClose;
     JsonNode? _tabs; string? _open;
     FileSystemWatcher? _watch; System.Windows.Forms.Timer? _watchTimer;
@@ -211,11 +212,12 @@ public sealed class MainForm : Form
             case "dim": { var p = S("path"); return await Task.Run(() => Thumbs.Dim(p)); }
             case "pdf": return await Thumbs.PdfPages(S("path"));
             case "open": return Files.Open(S("path"));
-            case "rename": { var p = S("path"); var n = S("name"); var t0 = System.Diagnostics.Stopwatch.StartNew();
+            case "rename": { var p = S("path"); var n = S("name"); var t0 = System.Diagnostics.Stopwatch.StartNew(); bool tell = B("tell"); if (tell) Release(new[] { p });   // đổi tên từ Tree: có thể là chính thư mục đang mở
                     // đổi luôn, chỉ khi vướng mới đợi app đọc xong thumbnail rồi thử lại
                     bool ok = await Task.Run(() => { try { Files.Rename(p, n); return true; } catch (Exception e) when (Locks.Is(e) || e is System.ComponentModel.Win32Exception { NativeErrorCode: 5 }) { return false; } });
                     if (!ok) { using var _ = await Thumbs.Pause(new[] { p }); await Task.Run(() => Locks.Try(p, () => Files.Rename(p, n))); }
                     Undo.Renamed(p, Path.Combine(Path.GetDirectoryName(p)!, n.Trim().TrimEnd('.')));
+                    if (tell) App.Broadcast(new { type = "fs", gone = Array.Empty<string>(), back = Array.Empty<string>(), ren = new[] { new[] { p, Path.Combine(Path.GetDirectoryName(p)!, n.Trim().TrimEnd('.')) } } });
                     if (t0.ElapsedMilliseconds > 300) Log.Write($"Rename slow: {t0.ElapsedMilliseconds} ms{(ok ? "" : ", was busy")}");
                     return true;
                 }
@@ -308,6 +310,9 @@ public sealed class MainForm : Form
             case "log": Log.Write("JS: " + S("text")); return null;
 #if DEBUG
             case "testShot": { using var f = File.Create(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(App.TestScript!))!, S("name") + ".png")); await _web.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, f); return true; }
+            case "testOpen": App.OpenExternal(S("path")); return null;
+            case "testWatch": Reveal.Watch(B("on")); return null;
+            case "testAsk": return await Reveal.Ask(S("path"), A("paths"));
             case "testGuard": return new { blocked = Guard.TestQuery(), reason = Guard.LastReason };
             case "testMode": Jobs.Mode = I("m"); return null;
             case "testExplorer": { var w = System.Diagnostics.Stopwatch.StartNew(); await Native.ShellOp(Handle, Native.Op.Copy, A("paths"), S("dest"), 0x10 | 0x200 | 0x4); return w.ElapsedMilliseconds; }

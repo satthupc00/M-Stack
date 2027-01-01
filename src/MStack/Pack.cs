@@ -21,11 +21,24 @@ public static class Pack
         return null;
     }
 
+    /// Tên tạm đã phát cho việc khác thì không phát lại, kể cả khi file chưa kịp tạo.
+    static readonly HashSet<string> _given = new(StringComparer.OrdinalIgnoreCase);
+    static bool Mark(string p) { lock (_given) return _given.Add(p); }
+    /// Đưa kết quả về tên chính thức. Việc khác vừa lấy mất tên đó thì chọn tên kế tiếp.
+    public static string Put(string from, string to, bool dir = false)
+    {
+        for (int i = 0; ; i++)
+        {
+            var p = Free(to, dir);
+            try { if (dir) Directory.Move(from, p); else File.Move(from, p); return p; }
+            catch (IOException) when (i < 50 && (File.Exists(p) || Directory.Exists(p))) { }
+        }
+    }
     /// Tên chưa có ai dùng: "ten", "ten (2)", "ten (3)"…
     public static string Free(string path, bool dir = false)
     {
         string d = Path.GetDirectoryName(path)!, ext = dir ? "" : Path.GetExtension(path), n = Path.GetFileName(path)[..^ext.Length];
-        for (int i = 2; File.Exists(path) || Directory.Exists(path); i++) path = Path.Combine(d, n + " (" + i + ")" + ext);
+        for (int i = 2; File.Exists(path) || Directory.Exists(path) || path.Contains(".mstack-tmp") && !Mark(path); i++) path = Path.Combine(d, n + " (" + i + ")" + ext);
         return path;
     }
 
@@ -46,7 +59,7 @@ public static class Pack
             if (j.Cts.IsCancellationRequested) return;
             if (code is not (0 or 1) || !File.Exists(tmp)) { j.Errors.Enqueue("WinRAR reported error " + code + (msg.Length > 0 ? ": " + msg : "")); return; }
             if (code == 1) j.Errors.Enqueue("WinRAR skipped some files it couldn't read" + (msg.Length > 0 ? ": " + msg : ""));
-            dest = Free(dest); File.Move(tmp, dest); ok = true; j.Done = j.Total;
+            dest = Put(tmp, dest); ok = true; j.Done = j.Total;
             lock (j.Created) j.Created.Add(dest);
         }
         finally { try { File.Delete(list); } catch { } if (!ok) try { File.Delete(tmp); } catch { } }
@@ -91,8 +104,8 @@ public static class Pack
             var top = Directory.GetFileSystemEntries(tmp); if (top.Length == 0) return;
             // bên trong chỉ có 1 mục thì đưa thẳng ra, khỏi lồng 2 lớp thư mục
             bool one = top.Length == 1, dir = !one || Directory.Exists(top[0]);
-            var to = Free(Path.Combine(j.Dest, one ? Path.GetFileName(top[0]) : name), dir);
-            if (dir) Directory.Move(one ? top[0] : tmp, to); else File.Move(top[0], to);
+            var to = Path.Combine(j.Dest, one ? Path.GetFileName(top[0]) : name);
+            to = Put(one ? top[0] : tmp, to, dir);
             lock (j.Created) j.Created.Add(to);
         }
         catch (NeedPassword ex) { j.AskPassword.Add(file); j.Errors.Enqueue(Path.GetFileName(file) + ": " + ex.Message); }

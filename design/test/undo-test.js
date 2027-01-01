@@ -1,7 +1,7 @@
 /* Xóa từ Tree và Ctrl+Z. Chuẩn bị: make-data.ps1 */
 (async()=>{const R=[],S=ms=>new Promise(r=>setTimeout(r,ms)),ok=(n,v,x)=>R.push((v?'PASS ':'FAIL ')+n+(x!=null?'  ['+x+']':''));const D='E:\\Software\\0_Own_Software\\M Stack\\test-out\\data-set',S1=D+'\\src',D1=D+'\\dst';
 const errs=[];addEventListener('error',e=>e.message&&errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason?.stack||e.reason)));
-const names=async p=>{try{return(await call('list',{path:p,hidden:true})).map(r=>r[0]).sort().join()}catch{return'(không có)'}},done=async()=>{await S(300);for(let i=0;i<1500&&(wait.size||jobs.some(live));i++)await S(20);await S(500)},idle=done;
+const names=async p=>{try{return(await call('list',{path:p,hidden:true})).map(r=>r[0]).sort().join()}catch{return'(không có)'}},done=async()=>{await S(300);let i=0;for(;i<1500&&(wait.size||jobs.some(live));i++)await S(20);if(i>=250)R.push('INFO chờ lâu '+i*20+' ms, lệnh: '+wait.size+', việc: '+JSON.stringify(jobs.filter(live)));await S(500)},idle=done;
 const key=async(k,o={})=>{(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o}));await done()},Z=()=>key('z',{ctrlKey:true}),tn=p=>[...document.querySelectorAll('#tree .tn')].find(e=>eq(e.dataset.p,p)),T=()=>$('.toast')?.textContent;
 try{document.hasFocus=()=>true;await S(500);tabs=[act];go(S1);await S(900);const s0=await names(S1),b0=await names(S1+'\\sub');
  ok('chưa làm gì thì báo',(await Z(),T()=='Nothing to undo'),T());for(let i=0;i<200&&!tn(S1);i++)await S(50);tn(S1).click();await S(700);

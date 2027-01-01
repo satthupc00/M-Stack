@@ -1,29 +1,18 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "date": "2027-01-01",
   "new": [
-    "Nén ZIP, nén RAR (máy cần có WinRAR) và giải nén zip, rar, 7z, tar ngay trong menu chuột phải, có hỏi mật khẩu.",
-    "Ctrl+Z hoàn tác xóa, move, copy, đổi tên, tạo thư mục, nén và giải nén (trừ xóa hẳn và ghi đè).",
-    "Tìm trong thư mục đang mở. Ctrl+Shift+F để tìm trên mọi ổ.",
-    "Chuột phải kết quả tìm kiếm, chọn \"Open file location\" để mở thư mục chứa file.",
-    "Khi chép trùng tên: hiện ảnh của cả hai file để so, chọn ghi đè, bỏ qua hoặc đổi tên file mới thành _1, _2… Tick \"Don't ask again\" để làm vậy cho các file còn lại.",
-    "Kiểu xem danh sách nhỏ cuộn ngang: kéo thanh trượt hết về bên trái. Có 2 icon để đổi nhanh giữa danh sách và thumbnail.",
-    "Bảng Properties riêng theo màu của app (Alt+Enter), nút \"Advanced…\" mở bảng của Windows.",
-    "File đang bị app khác giữ: cho biết app nào, chuyển qua app đó hoặc tắt app chạy ngầm, rồi tự đổi tên hoặc xóa tiếp.",
-    "Chuột phải ổ đĩa để ẩn khỏi This PC, Tree và tìm kiếm.",
-    "\"Open with…\" trong menu chuột phải, và thông tin file khi rê chuột."
+    "Mở thư mục từ app khác (M View, M Uninstall, Chrome…) thì vào M Stack và chọn sẵn đúng file, không còn bật Explorer cũ.",
+    "Đổi tên thư mục ngay trong Tree: bấm F2 hoặc chuột phải chọn \"Rename\".",
+    "Bấm lại một lần nữa vào tên đang chọn để đổi tên, dùng được ở khung giữa và Tree."
   ],
   "improved": [
-    "Giao diện chuyển sang tiếng Anh.",
-    "Tên mới hiện ngay khi bấm Enter, kể cả khi ổ đĩa đang bận.",
-    "Quick view tắt sẵn, bấm Ctrl+Q để bật.",
-    "Icon dưới taskbar giống logo trong app, thanh trên cùng và ô đổi tên gọn hơn."
+    "Ô đổi tên tự xuống dòng khi tên dài, không bị cắt chữ.",
+    "Quick view nhớ đang bật hay tắt và độ rộng của lần trước, kể cả khi tắt máy.",
+    "Viền mảnh ở mép trên để phân biệt với cửa sổ cùng màu phía sau."
   ],
   "fixed": [
-    "Chọn thư mục bên Tree rồi bấm Del không xóa.",
-    "Tìm kiếm vẫn ra file ẩn và file hệ thống khi đang tắt \"Show hidden files\".",
-    "Tìm kiếm còn hiện đường dẫn cũ sau khi đổi tên thư mục.",
-    "Copy xong không báo và không tự chọn file vừa chép.",
-    "Bấm F2 làm chữ bị lệch."
+    "Nén nhiều lần gần như cùng lúc, trùng tên thì có lần bị hỏng.",
+    "Đặt được những tên Windows không cho dùng (con, nul, com1…), đặt xong rất khó xóa."
   ]
 }

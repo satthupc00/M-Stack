@@ -27,6 +27,8 @@ static class Program
 #endif
             else if (!args[i].StartsWith("--")) open = args[i];
         }
+        // chỗ không phải thư mục thật (Control Panel, Recycle Bin…): để Explorer mở
+        if (open != null && (open.StartsWith("::") || open.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))) { System.Diagnostics.Process.Start("explorer.exe", open); return; }
         if (App.TestScript == null && !Single.TryPrimary()) { Single.Send(open ?? ""); return; }
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -140,9 +142,16 @@ public static class App
         if (path == Single.QuitWord) { Quit(false); return; }
         path = Clean(path);
         var w = Current;
-        if (w == null) { Take().Begin(null, path.Length == 0 ? null : path); return; }
-        w.BringUp();
-        w.Post(new { type = "openPath", path });
+        if (w == null) (w = Take()).Begin(null, path.Length == 0 ? null : path); else { w.BringUp(); w.Post(new { type = "openPath", path }); }
+        if (path.Length > 0) Reveal.Expect(path, w.Handle);
+    }
+    /// Chọn sẵn các file trong thư mục vừa được nhờ mở (xem Reveal.cs). Cửa sổ chưa dựng xong thì đợi.
+    public static void Select(string[] paths, IntPtr hwnd, int tries = 100)
+    {
+        var w = Windows.FirstOrDefault(x => x.Handle == hwnd) ?? Current;
+        if (paths.Length == 0 || tries == 0) return;
+        if (w is not { Ready: true }) { Later(100, () => Select(paths, hwnd, tries - 1)); return; }
+        w.BringUp(); w.Post(new { type = "select", paths });
     }
 
     public static void Broadcast(object o) { foreach (var w in Windows.ToList()) w.Post(o); Spare?.Post(o); }
@@ -227,7 +236,7 @@ public sealed class Settings
         try
         {
             Directory.CreateDirectory(Log.Dir);
-            File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            using (var f = File.Create(FilePath + ".tmp")) { JsonSerializer.Serialize(f, this, new JsonSerializerOptions { WriteIndented = true }); f.Flush(true); }   // ghi hẳn xuống ổ, mất điện cũng không hỏng file
             File.Move(FilePath + ".tmp", FilePath, true);
         }
         catch (Exception ex) { Log.Write("Settings.Save: " + ex.Message); }
@@ -240,6 +249,8 @@ public static class Integration
     const string Mark = Guard.Dev ? "MStackDev" : "MStack";   // bản DEV không đụng tới phần của bản cài
     static string Exe => Environment.ProcessPath ?? Application.ExecutablePath;
     public static void Apply() { var s = App.Settings; WinE(s.WinE); Folders(s.OpenFolders); Startup(s.Startup); }
+    /// Thư mục trên máy này đang mở bằng chính app này (khi bản cài và bản DEV cùng chạy thì chỉ 1 bên đúng).
+    public static bool Mine { get { try { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Directory\shell\open\command"); return k?.GetValue("") is string c && c.Length > 0 && ExeOf(c).Equals(Exe, StringComparison.OrdinalIgnoreCase); } catch { return false; } } }
 
     public static void WinE(bool on)
     {
@@ -248,6 +259,11 @@ public static class Integration
     }
     public static void Folders(bool on)
     {
+        Reveal.Watch(on);
+        // app làm bằng Electron / Chrome mở thư mục bằng lệnh "explore" của loại "Folder", không qua "Directory" ở dưới
+        const string any = @"Software\Classes\Folder\shell\explore";
+        Command(any, @"\command", on, $"\"{Exe}\" \"%1\"");
+        if (on) try { using var k = Registry.CurrentUser.CreateSubKey(any); k.SetValue("ProgrammaticAccessOnly", ""); } catch (Exception e) { Log.Write("Verb: " + e.Message); }   // không hiện thành mục thừa trong menu chuột phải
         foreach (var c in new[] { "Directory", "Drive" })
         {
             Command($@"Software\Classes\{c}\shell\open", @"\command", on, $"\"{Exe}\" \"%1\"");

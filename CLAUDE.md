@@ -25,6 +25,7 @@ Chạy DEV: `M Stack DEV.bat` (gọi `dev.ps1`, tự tải .NET SDK vào `.tools
 - `Zip.cs`: nén ZIP. `Pack.cs`: nén RAR bằng WinRAR có trên máy, giải nén. `Unpack.cs`: đọc zip, rar, 7z, tar.
 - `Undo.cs`: hoàn tác (`Ctrl+Z`). Thao tác file mới phải ghi vào đây.
 - `Locks.cs`: tìm app đang giữ file khi không đổi tên / xóa được.
+- `Reveal.cs`: nhận lệnh "mở thư mục và chọn file" từ app khác. Mở thư mục thường thì ghi trong registry (`Integration.Folders`): lệnh `open` ở `Directory` / `Drive`, lệnh `explore` ở `Folder` (Electron / Chrome dùng cái này).
 - `Index.cs`: tìm file. `Thumbs.cs`: thumbnail và kích thước ảnh.
 
 ## Test

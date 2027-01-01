@@ -158,10 +158,13 @@ public static class Files
         }
     }
 
+    /// Tên Windows giữ riêng cho thiết bị (con, nul, com1…, kể cả "con.txt"): đặt được nhưng sau đó không app nào mở hay xóa nổi.
+    public static bool Reserved(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, @"^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[1-9¹²³])\s*(\.|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public static void Rename(string path, string name)
     {
         name = name.Trim().TrimEnd('.');
         if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new IOException("A name can't contain \\ / : * ? \" < > |");
+        if (Reserved(name)) throw new IOException("Windows doesn't allow the name \"" + name + "\"");
         var to = Path.Combine(Path.GetDirectoryName(path)!, name);
         if (path == to) return;
         bool caseOnly = string.Equals(path, to, StringComparison.OrdinalIgnoreCase);
